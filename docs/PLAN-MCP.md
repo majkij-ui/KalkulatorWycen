@@ -273,7 +273,7 @@ Server 0.5.0, 29 tools (`mcp/money-in-out-tools.ts`).
   record is kept in the journal, undoing an add removes the record, undoing a remove restores it. This
   also fixes undo of `ksef_apply … assign`, which until now left the decision in force.
 
-Verified: 1237 tests. On a copy of the real data through the server: three purchase decisions (one
+Verified: 1234 tests. On a copy of the real data through the server: three purchase decisions (one
 „nie dotyczy firmy", one seller rule, one line) moved 8 lines out of „do decyzji" and company cost from
 40 458,67 to 40 381,50 zł; the year report did not change (purchases do not feed it); undo restored the
 totals. A bank payment removed from the copy was proposed, saved (year report back to the original),
