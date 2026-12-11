@@ -22,9 +22,11 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameS
 import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import type { z } from 'zod'
+import { clientDetailsSchema } from '../lib/client-details'
 import { clientKey } from '../lib/clients'
 import { crewMemberSchema } from '../lib/crew-types'
 import { eventSchema } from '../lib/event-types'
+import { ksefDecisionSchema } from '../lib/ksef-reconcile'
 import { projectSchema, type Project } from '../lib/project-types'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -35,6 +37,9 @@ export const WRITABLE: Record<string, AnySchema> = {
   'projects.json': projectSchema,
   'events.json': eventSchema,
   'crew.json': crewMemberSchema,
+  // Zapis z KSeF (`ksef-tools.ts`): dane klienta z faktury i decyzje przypisania.
+  'client-details.json': clientDetailsSchema,
+  'ksef-decisions.json': ksefDecisionSchema,
 }
 
 export const JOURNAL_FILE = 'agent-journal.json'

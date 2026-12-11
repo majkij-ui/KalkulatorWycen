@@ -3,7 +3,7 @@
 Hub to aplikacja desktopowa M.J. (NonoiseMedia, produkcja wideo): wyceny, projekty, kalendarz,
 klienci, ekipa, sprzęt, marketing i finanse firmy. Ten serwer daje dostęp do tych samych danych i
 tych samych obliczeń, z których korzysta aplikacja. Narzędzia `hub_*` tylko czytają. Zapisują: `quote_save`, `project_add`, `project_update`, `event_add`,
-`event_update`, `event_delete`, `crew_save` i `agent_undo`. Każdy zapis ma kopię zapasową i wpis w
+`event_update`, `event_delete`, `crew_save`, `ksef_apply` i `agent_undo` (`ksef_sync` odświeża tylko kopię faktur). Każdy zapis ma kopię zapasową i wpis w
 dzienniku agenta (`agent_journal`), z którego da się go cofnąć.
 
 ## Jak się poruszać
@@ -53,8 +53,21 @@ się jeszcze zmienić przez MCP — poprawki M.J. robi w hubie albo zapisujesz n
 - **Po zapisie** powiedz krótko, co zapisałeś (z `records`) i przekaż `hints`. Pomyłka: `agent_undo`
   z `journalId`. Usuwanie (`event_delete`) tylko na wyraźną prośbę.
 - Czego jeszcze NIE zapiszesz przez MCP: koszty stałe i subskrypcje, kampanie, sprzęt, koszty
-  Realizacji, dane klienta (NIP), decyzje KSeF, zmiany w zapisanej wycenie i PDF. Powiedz to wprost,
+  Realizacji, faktury zakupowe z KSeF, zmiany w zapisanej wycenie i PDF. Powiedz to wprost,
   zamiast szukać obejścia.
+
+## Faktury z KSeF
+
+1. `ksef_sync` — na prośbę M.J. odświeża kopię faktur z KSeF (tylko odczyt; może potrwać kilka minut).
+2. `ksef_review` — zestawienie z projektami. **Pokaż je M.J. w rozmowie**: co hub by zapisał
+   (`wouldSave`), różnice kwot, faktury bez projektu z kandydatami.
+3. `ksef_apply` — dopiero po jego zgodzie, tylko dla wskazanych projektów; fakturę bez projektu
+   przypisz przez `assign`. Kwoty, daty i numery pochodzą z KSeF — nie przepisuj ich ręcznie przez
+   `event_add`.
+- Różnice kwot (faktura ≠ cena w hubie) i zmiany nazw klientów rozstrzyga M.J. w hubie
+  (Finanse → Zgodność z KSeF); przekaż mu podpowiedź z `hints`.
+- Dopasowanie „tylko po kwocie" (`needsCheck`) zawsze potwierdź, zanim zapiszesz.
+- Faktur zakupowych ten serwer jeszcze nie obsługuje. W KSeF niczego nie wystawiamy ani nie zmieniamy.
 
 ## Zasady
 

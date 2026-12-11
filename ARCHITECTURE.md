@@ -206,7 +206,9 @@ loads the data folder through the same schemas, `mcp/views.ts` returns compact v
 calculations. A new screen-level number an agent should see = a view there, never a second calculation.
 Writes through MCP go through one function, `applyChanges` in `mcp/hub-write.ts`: add a record or set
 fields of one record (strict schema, backup, temp file + rename), with a line in `agent-journal.json`
-that `agent_undo` can revert. It writes `projects.json`, `events.json` and `crew.json`; records it adds
+that `agent_undo` can revert. It writes `projects.json`, `events.json`, `crew.json`, and for KSeF sales
+(`mcp/ksef-tools.ts`, the same `reconcileKsef` as the Finanse screen) `client-details.json` and
+`ksef-decisions.json`; records it adds
 are marked (`source.type: 'mcp'` / `agentSource`) and every record it changes gets `agentRev`. The hub
 adopts new and agent-changed projects on window focus (`lib/project-adopt.ts`); events and crew reload
 on focus anyway. Other collections are still written only through the lanes above.

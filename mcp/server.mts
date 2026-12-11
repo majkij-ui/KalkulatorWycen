@@ -15,7 +15,9 @@
  * Na stdout idzie wyłącznie protokół — komunikaty diagnostyczne tylko na stderr.
  */
 
+import { spawn, type ChildProcess } from 'node:child_process'
 import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod'
@@ -24,6 +26,7 @@ import { PROJECT_STATUSES } from '../lib/project-types'
 import { HUB_DIR, loadHub, type HubData } from './hub-data'
 import { addProject, applyChanges, hasProject, readJournal, undoEntry } from './hub-write'
 import { quoteBriefShape } from './quote-brief'
+import * as ksef from './ksef-tools'
 import * as quotes from './quote-tools'
 import * as views from './views'
 import * as writes from './write-tools'
@@ -31,7 +34,7 @@ import * as writes from './write-tools'
 const dir = process.env.HUB_DIR || HUB_DIR
 const guide = readFileSync(new URL('./GUIDE.md', import.meta.url), 'utf8')
 
-const server = new McpServer({ name: 'nonoise-hub', version: '0.3.0' }, { instructions: guide })
+const server = new McpServer({ name: 'nonoise-hub', version: '0.4.0' }, { instructions: guide })
 
 const periodShape = {
   kind: z.enum(['year', 'half', 'quarter', 'month']).optional().describe('Rodzaj okresu; domyślnie rok.'),
@@ -369,7 +372,7 @@ server.registerTool(
     inputSchema: {
       limit: z.number().int().optional().describe('Domyślnie 20.'),
       since: dateField.optional().describe('Tylko wpisy od tego dnia.'),
-      file: z.enum(['projects.json', 'events.json', 'crew.json']).optional(),
+      file: z.enum(['projects.json', 'events.json', 'crew.json', 'client-details.json', 'ksef-decisions.json']).optional(),
       includeUndone: z.boolean().optional().describe('false = bez cofniętych wpisów i samych cofnięć.'),
     },
     annotations: readOnly,
@@ -389,6 +392,90 @@ server.registerTool(
       const written = undoEntry(dir, journalId, { note })
       return views.compact({ undone: journalId, journalId: written.journalId, records: written.changes.map((c) => c.label), whereToLook: SEE })
     })
+)
+
+// ── KSeF (faktury sprzedaży) ─────────────────────────────────────────────────
+
+/**
+ * Odświeżenie kopii to istniejące `npm run data -- ksef-sync` w osobnym procesie:
+ * token czyta z Pęku kluczy sam skrypt (nigdy nie trafia do rozmowy), a klient KSeF
+ * ma listę wyłącznie odczytowych adresów. Pobieranie treści wielu faktur trwa
+ * minuty (limit KSeF), więc po 45 s oddajemy głos i proces kończy w tle.
+ */
+let syncProcess: ChildProcess | null = null
+let syncOutput = ''
+
+function startSync(): ChildProcess {
+  syncOutput = ''
+  const root = fileURLToPath(new URL('..', import.meta.url))
+  // Jak w aplikacji: NIP z ustawień firmy, a gdy tam go nie ma — z dotychczasowej kopii KSeF.
+  const known = ksef.readSalesCache(dir)
+  const nipArgs = known && known.environment === 'prod' && /^\d{10}$/.test(known.nip) ? ['--nip', known.nip] : []
+  const child = spawn(
+    process.execPath,
+    ['--disable-warning=MODULE_TYPELESS_PACKAGE_JSON', '--import', './scripts/register-ts.mjs', 'scripts/data.mts', 'ksef-sync', '--dir', dir, ...nipArgs],
+    { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] }
+  )
+  const collect = (chunk: Buffer) => {
+    syncOutput = (syncOutput + chunk.toString('utf8')).slice(-4000)
+  }
+  child.stdout?.on('data', collect)
+  child.stderr?.on('data', collect)
+  child.on('close', () => {
+    if (syncProcess === child) syncProcess = null
+  })
+  return child
+}
+
+server.registerTool(
+  'ksef_sync',
+  {
+    description: 'Odświeża kopię faktur z KSeF w hubie (sprzedaż i zakupy). Tylko ODCZYT z KSeF — niczego tam nie wystawia ani nie zmienia; w projektach huba też nic nie zmienia. Trwa od kilku sekund do kilku minut (limit KSeF); gdy nie skończy w 45 s, pracuje dalej w tle — wywołaj ponownie, żeby sprawdzić.',
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+  },
+  async () => {
+    const alreadyRunning = syncProcess !== null
+    const child = syncProcess ?? (syncProcess = startSync())
+    const code = await new Promise<number | null | 'timeout'>((resolve) => {
+      const timer = setTimeout(() => resolve('timeout'), 45_000)
+      child.once('close', (exit) => {
+        clearTimeout(timer)
+        resolve(exit)
+      })
+    })
+    const copy = ksef.readSalesCache(dir)
+    const state = code === 'timeout' ? 'trwa w tle — sprawdź ponownie za minutę' : code === 0 ? 'zakończone' : 'nieudane'
+    const text = JSON.stringify({ state, continuedEarlierRun: alreadyRunning || undefined, copyFetchedAt: copy?.fetchedAt, salesInvoices: copy?.invoices.length, log: syncOutput.trim().split('\n').slice(-12) })
+    return { content: [{ type: 'text', text }], ...(code !== 0 && code !== 'timeout' ? { isError: true } : {}) }
+  }
+)
+
+server.registerTool(
+  'ksef_review',
+  {
+    description: 'Faktury sprzedaży z KSeF zestawione z projektami huba (to samo co Finanse → Zgodność z KSeF): co jest zgodne, co hub by zapisał (nowa faktura, poprawka kwoty/daty/terminu, dane klienta), gdzie różnią się kwoty, które faktury nie mają projektu (z kandydatami). Niczego nie zapisuje. Pokaż wynik użytkownikowi przed ksef_apply.',
+    inputSchema: {
+      from: dateField.optional().describe('Od daty wystawienia; domyślnie od startu KSeF (2026-02-01).'),
+      to: dateField.optional(),
+      includeOk: z.boolean().optional().describe('Także projekty zgodne z KSeF.'),
+    },
+    annotations: readOnly,
+  },
+  async (arg) => answer((hub) => views.compact(ksef.ksefReview(hub, arg)))
+)
+
+server.registerTool(
+  'ksef_apply',
+  {
+    description: 'ZAPISUJE w hubie faktury z KSeF dla projektów zatwierdzonych przez użytkownika — dokładnie te zmiany, które pokazał ksef_review (jak przycisk „Zastosuj” w hubie). Fakturę bez projektu przypisz przez assign. Różnic kwot i nazw klientów nie rozstrzyga. Wpis w dzienniku, cofnięcie przez agent_undo.',
+    inputSchema: {
+      projects: z.array(z.string().min(1)).max(40).optional().describe('Projekty z ksef_review (projectId albo nazwa).'),
+      assign: z.array(z.object({ ksefNumber: z.string().min(1), project: z.string().min(1) }).strict()).max(20).optional().describe('Faktury bez projektu: numer KSeF → projekt.'),
+      note: noteField,
+    },
+    annotations: writing,
+  },
+  async ({ note, ...arg }) => commit('ksef_apply', note, (hub, meta) => ksef.planKsefApply(hub, arg, meta))
 )
 
 await server.connect(new StdioServerTransport())

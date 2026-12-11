@@ -228,3 +228,27 @@ Realizacja costs, KSeF decisions, bank-statement matching as one tool; focus rel
 that still lack it (equipment, finances). Known limit: if the hub saves the SAME record from an edit
 form that was open while the agent changed it, the hub's copy wins (the journal still shows the
 agent's change).
+
+### Stage 3a, KSeF sales (2026-12-11) — refresh, review, apply approved
+
+Asked by M.J.: „poprosić agenta, żeby zassał dane z KSeF-u, przedstawił mi je w czacie i po moim
+zatwierdzeniu dodał faktury". Server 0.4.0, 24 tools.
+
+- `ksef_sync` runs the existing `npm run data -- ksef-sync` as a child process against the data folder
+  (token from the Keychain inside that script, read-only endpoint allowlist unchanged; NIP from company
+  settings, else from the existing copy, as the app does). After 45 s it answers „still running" and the
+  process finishes in the background; calling again reports the state.
+- `ksef_review` is Finanse → „Zgodność z KSeF" as data: `reconcileKsef` with the same inputs as
+  `components/finance/ksef-panel.tsx` (projects, `projectMoney().expected` and extras, all events, the
+  sales copy, client details, saved decisions). No matching rule or amount of its own.
+- `ksef_apply` turns the rows M.J. approved into the same changes the „Zastosuj" button makes: a new
+  `invoice_sent` event with `source {type: 'ksef', ref: 'ksef:<number>', via: 'mcp'}`, an update through
+  `applyEventUpdate` (old values kept in `updatedFrom`), the client's details record. `assign` writes
+  an `assign:<ksef number>` decision for an invoice without a project. `client-details.json` and
+  `ksef-decisions.json` joined `WRITABLE`. Amount differences and client renames are only reported.
+
+Verified: 1231 tests. On a copy of the real data: an invoice removed from the copy was proposed, saved
+and the year report returned to the original; a second apply was refused; undo removed it again. A real
+`ksef_sync` on the copy fetched 1 new sales and 9 purchase invoices, and the review proposed adding
+invoice 1/12/2026 (11 980 zł) to the matching project. Purchase invoices (reject / comment / VAT share)
+and bank-statement payments are not covered yet.
