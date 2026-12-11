@@ -265,6 +265,16 @@ no conflicts. 1,217 tests, `tsc` clean. Real data, read-only: 38 quotes and ever
 old and new code; data files unchanged. Waiting for M.J.: restart the Claude app to load the new tools; first real
 `quote_save` from a conversation and the focus-adopt in the installed app are not yet checked on the desktop.
 
+**Merged and installed 2026-12-11, MCP stage 3a:** `claude/mcp-ai-agents-integration-4c18d2` (writes for
+events, projects and crew, agent journal with undo, KSeF sales: `ksef_sync` / `ksef_review` / `ksef_apply`;
+server 0.4.0, 24 tools; plan and „as built" in `docs/PLAN-MCP.md`). No conflicts. 1231 tests, `tsc`
+clean. Real data read-only, old (`0f8e4bd`) vs new: 38 quotes, Finance years 2021–2026, per-project
+money, gear and rentals identical; data files' checksums unchanged. Hub closed, app swapped (previous
+one moved to the session scratchpad). Waiting for M.J.: restart Claude to load the new tools; first real
+`ksef_sync` → `ksef_review` → `ksef_apply` from a conversation (the copy check showed one new sales
+invoice, 1/12/2026, waiting to be added); a project changed by the agent refreshing in the open hub on
+window focus; `agent-journal.json` and `backups/mcp-*.json` appearing after the first write.
+
 ## 4a. Quote as a project document (Q1) and quote variants (Q2) *(decided with M.J. 2026-10-16)*
 
 **Why:** the hub still carries the original QuoteGen design: ONE global calculator that a project is
