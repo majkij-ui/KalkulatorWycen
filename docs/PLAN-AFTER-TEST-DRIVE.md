@@ -256,6 +256,15 @@ and gear costs up by nearly the same amount, result up by about 74 zł, as compu
 the installed app: the tab opens on real data and its gear totals match the linked invoices. Not clicked in the
 installed app: creating an item, linking and categories (clicked through in the browser preview on a data copy).
 
+**Merged and installed 2026-12-11, MCP stages 1 and 2:** an MCP server for AI agents (`npm run mcp`,
+docs/PLAN-MCP.md): ten read tools over the hub's own calculations, and quote tools — similar past jobs, a preview
+of a brief computed by the calculator, and `quote_save`, which appends one new project in status „Wycena" (one
+quote or 2–3 variants) with a backup and an agent mark. The hub now adopts records added to `projects.json` from
+outside when its window regains focus (new ids only). Branch `claude/mcp-ai-agents-integration-4c18d2`, two merges,
+no conflicts. 1,217 tests, `tsc` clean. Real data, read-only: 38 quotes and every Finance year total identical on
+old and new code; data files unchanged. Waiting for M.J.: restart the Claude app to load the new tools; first real
+`quote_save` from a conversation and the focus-adopt in the installed app are not yet checked on the desktop.
+
 ## 4a. Quote as a project document (Q1) and quote variants (Q2) *(decided with M.J. 2026-10-16)*
 
 **Why:** the hub still carries the original QuoteGen design: ONE global calculator that a project is
