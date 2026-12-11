@@ -48,6 +48,8 @@ export interface HubData {
   projects: Project[]
   /** Wydarzenia nieusunięte. */
   events: TimelineEvent[]
+  /** Wydarzenia razem z usuniętymi — do kontroli powtórek przy zapisie (usunięty import nie wraca). */
+  allEvents: TimelineEvent[]
   /** Ręczne koszty stałe (bez rat subskrypcji — te liczą moduły `lib/`). */
   fixedCosts: FixedCost[]
   subscriptions: Subscription[]
@@ -107,7 +109,8 @@ function companyPricing(company: CompanySettings | null): PricingConfigShape {
 export function loadHub(dir: string = HUB_DIR, now: Date = new Date()): HubData {
   const today = toDateKey(now)
   const projects = alive(readCollection(dir, 'projects.json', projectSchema))
-  const events = alive(readCollection(dir, 'events.json', eventSchema))
+  const allEvents = readCollection(dir, 'events.json', eventSchema)
+  const events = alive(allEvents)
   const company = pickCompany(readCollection(dir, 'company.json', companySchema))
   const taxRatePercent = companyTaxRate(company)
   const pricing = companyPricing(company)
@@ -116,6 +119,7 @@ export function loadHub(dir: string = HUB_DIR, now: Date = new Date()): HubData 
     today,
     projects,
     events,
+    allEvents,
     fixedCosts: readCollection(dir, 'finances.json', fixedCostSchema).filter(isLiveFixedCost),
     subscriptions: readCollection(dir, 'subscriptions.json', subscriptionSchema),
     equipment: alive(readCollection(dir, 'equipment.json', equipmentItemSchema)),

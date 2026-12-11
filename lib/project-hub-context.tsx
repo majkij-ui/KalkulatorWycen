@@ -22,7 +22,7 @@ import {
   restoreProject as restoreProjectRecord,
   upsertProject,
 } from './project-library'
-import { adoptNewProjects } from './project-adopt'
+import { adoptExternalProjects } from './project-adopt'
 import { backfillMissingFinancials } from './quote-financials'
 import { statusChangePatch } from './approved-price'
 import { useEvents } from './events-context'
@@ -226,31 +226,6 @@ export function ProjectHubProvider({ children }: { children: React.ReactNode }) 
     setProjects(await listProjects())
   }, [setProjects])
 
-  // Projekty dopisane spoza aplikacji (agent przez MCP: `quote_save`) pojawiają
-  // się po powrocie do okna. Tylko NOWE rekordy — tego, co jest na ekranie, nie ruszamy.
-  useEffect(() => {
-    if (isLoading) return
-    let disposed = false
-    const adopt = async () => {
-      if (document.visibilityState !== 'visible') return
-      try {
-        const fromFile = await listAllProjects()
-        if (disposed) return
-        const merged = adoptNewProjects(projectsRef.current, fromFile)
-        if (merged !== projectsRef.current) setProjects(merged)
-      } catch (err) {
-        console.error('Nie udało się sprawdzić nowych projektów w pliku:', err)
-      }
-    }
-    window.addEventListener('focus', adopt)
-    document.addEventListener('visibilitychange', adopt)
-    return () => {
-      disposed = true
-      window.removeEventListener('focus', adopt)
-      document.removeEventListener('visibilitychange', adopt)
-    }
-  }, [isLoading, setProjects])
-
   /** Zapis jednego projektu: od razu na ekranie, potem do pliku. */
   const writeProject = useCallback(
     async (updated: Project) => {
@@ -298,6 +273,36 @@ export function ProjectHubProvider({ children }: { children: React.ReactNode }) 
       },
     })
   )
+
+  // Zapisy agenta (MCP) pojawiają się po powrocie do okna: nowe projekty i te,
+  // które agent zmienił (`agentRev`). Reszty ekranu nie ruszamy — `project-adopt.ts`.
+  useEffect(() => {
+    if (isLoading) return
+    let disposed = false
+    const adopt = async () => {
+      if (document.visibilityState !== 'visible') return
+      try {
+        const fromFile = await listAllProjects()
+        if (disposed) return
+        // Projekt z niezapisaną wyceną zostaje, jak jest (jego zapis jest w drodze).
+        const busy = new Set(quoteDocs.pendingIds().map((id) => id.split('#')[0]))
+        const adopted = adoptExternalProjects(projectsRef.current, fromFile, busy)
+        if (adopted.projects === projectsRef.current) return
+        adopted.replacedIds.forEach((id) => quoteDocs.forget(id))
+        if (activeIdRef.current && !adopted.projects.some((p) => p.id === activeIdRef.current)) setActiveProjectId(null)
+        setProjects(adopted.projects)
+      } catch (err) {
+        console.error('Nie udało się sprawdzić nowych projektów w pliku:', err)
+      }
+    }
+    window.addEventListener('focus', adopt)
+    document.addEventListener('visibilitychange', adopt)
+    return () => {
+      disposed = true
+      window.removeEventListener('focus', adopt)
+      document.removeEventListener('visibilitychange', adopt)
+    }
+  }, [isLoading, setProjects, quoteDocs])
 
   // Okno traci fokus, chowa się albo zamyka — czekające zmiany idą do pliku od razu.
   useEffect(() => {
