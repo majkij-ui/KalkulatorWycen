@@ -22,6 +22,7 @@ import {
   restoreProject as restoreProjectRecord,
   upsertProject,
 } from './project-library'
+import { adoptNewProjects } from './project-adopt'
 import { backfillMissingFinancials } from './quote-financials'
 import { statusChangePatch } from './approved-price'
 import { useEvents } from './events-context'
@@ -224,6 +225,31 @@ export function ProjectHubProvider({ children }: { children: React.ReactNode }) 
     writeSeqRef.current += 1
     setProjects(await listProjects())
   }, [setProjects])
+
+  // Projekty dopisane spoza aplikacji (agent przez MCP: `quote_save`) pojawiają
+  // się po powrocie do okna. Tylko NOWE rekordy — tego, co jest na ekranie, nie ruszamy.
+  useEffect(() => {
+    if (isLoading) return
+    let disposed = false
+    const adopt = async () => {
+      if (document.visibilityState !== 'visible') return
+      try {
+        const fromFile = await listAllProjects()
+        if (disposed) return
+        const merged = adoptNewProjects(projectsRef.current, fromFile)
+        if (merged !== projectsRef.current) setProjects(merged)
+      } catch (err) {
+        console.error('Nie udało się sprawdzić nowych projektów w pliku:', err)
+      }
+    }
+    window.addEventListener('focus', adopt)
+    document.addEventListener('visibilitychange', adopt)
+    return () => {
+      disposed = true
+      window.removeEventListener('focus', adopt)
+      document.removeEventListener('visibilitychange', adopt)
+    }
+  }, [isLoading, setProjects])
 
   /** Zapis jednego projektu: od razu na ekranie, potem do pliku. */
   const writeProject = useCallback(

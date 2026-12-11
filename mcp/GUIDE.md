@@ -2,7 +2,8 @@
 
 Hub to aplikacja desktopowa M.J. (NonoiseMedia, produkcja wideo): wyceny, projekty, kalendarz,
 klienci, ekipa, sprzęt, marketing i finanse firmy. Ten serwer daje dostęp do tych samych danych i
-tych samych obliczeń, z których korzysta aplikacja. Na razie **tylko odczyt**.
+tych samych obliczeń, z których korzysta aplikacja. Narzędzia `hub_*` tylko czytają. Jedyny zapis to `quote_save`: dopisuje NOWY projekt ze statusem
+„Wycena” (niczego istniejącego nie zmienia).
 
 ## Jak się poruszać
 
@@ -17,6 +18,23 @@ tych samych obliczeń, z których korzysta aplikacja. Na razie **tylko odczyt**.
 6. `hub_calendar` — wydarzenia między datami.
 7. `hub_price_list` — cennik domyślny, role i ludzie ze stawkami, zestawy i katalog sprzętu.
 8. `hub_rows` — wiersze CSV do własnych obliczeń, gdy gotowe wskaźniki nie wystarczą.
+
+## Wycena nowego zlecenia (brief → szkic w hubie)
+
+1. `quote_similar` (klient, słowa, liczba dni, orientacyjna cena) → 2–3 najbliższe zlecenia obejrzyj
+   przez `hub_project` z `parts: ["quote","pdf","money"]`. To one są punktem wyjścia, nie cennik.
+2. `hub_price_list` — nazwy ról, ludzi, zestawów i sprzętu oraz formaty z cennika.
+3. `quote_preview` z briefem — powtarzaj, aż wycena będzie dobra. Podajesz, CO jest w zleceniu;
+   stawki bierze hub. Nadpisuj stawkę (`clientRate`, `costRate`, `unitPrice`) tylko świadomie —
+   M.J. często daje stałym klientom własne stawki, widać je w dawnych wycenach.
+4. Pokaż M.J. podsumowanie (pozycje, suma, plan kosztów i zysku, uwagi z pola `notes`) i zapytaj
+   o zapis. Dwie wersje (tańsza / droższa) to jedno wywołanie `quote_save` z dwoma wariantami.
+5. `quote_save` — dopiero po zgodzie. Projekt pojawia się w hubie po powrocie do jego okna.
+
+Reguły kalkulatora, o których warto wiedzieć: marża (`marginPercent`) to w nowych wycenach osobna
+pozycja i nie obejmuje własnego sprzętu ani wypożyczalni; osoba „ja” to praca własna M.J. (nie jest
+kosztem); sprzęt `gratis` jedzie na plan, ale klient za niego nie płaci. Po zapisie wyceny nie da
+się jeszcze zmienić przez MCP — poprawki M.J. robi w hubie albo zapisujesz nową wycenę.
 
 ## Zasady
 

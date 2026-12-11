@@ -115,7 +115,7 @@ stage 2.
 - `mcp/views.ts` — transport-free compact views; every money number comes from `lib/` (money loop,
   `buildPeriodReport`, `clientListRows`, `summarizeCampaign`). `mcp/GUIDE.md` — the agent guide, sent as the
   server `instructions` and by `hub_guide`.
-- `mcp/server.mts` — stdio server, ten tools: `hub_guide`, `hub_overview`, `hub_projects`, `hub_project`
+- `mcp/server.mts` — stdio server, ten read tools: `hub_guide`, `hub_overview`, `hub_projects`, `hub_project`
   (`parts`: money / quote / pdf / thread / costs), `hub_report`, `hub_clients`, `hub_marketing`,
   `hub_calendar`, `hub_price_list`, `hub_rows` (CSV: projects / invoices / leads / fixed_costs / events).
   The folder is re-read on every call, so answers follow the hub's latest save. `HUB_DIR` overrides the folder.
@@ -143,3 +143,46 @@ app does not start in the repo and may not see the shell's `node`):
 ```
 
 If the chat app ignores `cwd`, use absolute paths for both files in `args`.
+
+### Stage 2 (2026-12-11) — quotes
+
+Three tools, server version 0.2.0 (13 tools in total):
+
+- `quote_similar` — past jobs ranked by same client (or client group), shared words, shoot days and
+  price range; compact cards with crew, deliverables, margin, PDF total, revenue and costs.
+- `quote_preview` — brief → what the hub calculator would compute (phases, total, cost plan, own work,
+  margin, profit). Read-only.
+- `quote_save` — appends ONE new project in status „Wycena" with one quote or 2–3 variants (first is
+  the chosen one). The only write in the server.
+
+Files: `mcp/quote-brief.ts` (the brief schema and its translation into a `QuoteDoc`),
+`mcp/quote-tools.ts` (preview, similar, planning the project record), `mcp/hub-write.ts` (the write),
+`mcp/quote-tools.test.ts`, `lib/project-adopt.ts` (+ test).
+
+Decisions made while building:
+
+- **The brief says WHAT is in the job, the hub supplies the rates.** Crew lines, gear lines and kits
+  go through the same helpers as the calculator (`createQuoteCrewLine`, `setQuoteGearLine`,
+  `addKitToQuoteGear`), so a brief and a hand-made quote with the same content give the same total
+  (checked: a real one-day quote rebuilt from a brief matched the calculator to the złoty).
+  A rate override is allowed, marked like a manual edit and reported back in `notes`.
+- **Nothing silently.** Unknown or ambiguous role / person / gear / format is an error listing the
+  options; a new deliverable format needs an explicit price; contradictory input (both ways of pricing
+  prepro or postpro) is an error.
+- **Direct write instead of Skrzynka** (M.J.: drafts are saved directly). Add-only is safe with the hub
+  open today because every hub write re-reads the file; changing existing records still waits for
+  stage 3. Guards: unreadable file stops the write, strict schema round-trip, backup first, temp file +
+  rename, retry when the hub wrote in between, refusal of a same-name twin.
+- **Agent mark:** the record carries `agentSource {type: 'mcp', tool, at, note}` (schema passthrough).
+  The hub does not show or filter it yet — that UI is stage 3.
+- **Hub side:** `ProjectHubProvider` adopts unknown records from the file when the window regains
+  focus (`adoptNewProjects`) — only new ids, nothing on screen is replaced. Needs a hub release.
+- `hub-data.ts` now resolves built-in crew roles (`resolveCrewRoles`) like the app does.
+
+Not done here, still open: the „job type" field (similarity works on client + words for now),
+editing a saved quote through MCP, the playbook (§4), PDF row descriptions (stage 4).
+
+Verified: `tsc` clean, `npm test` 1217 pass; end-to-end through the stdio server on a COPY of the
+real data: save of a two-variant quote added one row (154 → 155), all earlier rows byte-identical,
+year report differed only in „Wyceny w toku" (2 → 3, +5 801 zł), a repeated save was refused.
+Not verified: the focus-adopt in the built desktop app (needs a release).
