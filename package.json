@@ -7,16 +7,18 @@
     "build": "NEXT_PUBLIC_GIT_VERSION=$(git rev-parse --short HEAD 2>/dev/null || echo 'unknown') next build",
     "start": "next start",
     "lint": "eslint .",
-    "test": "node --import ./scripts/register-ts.mjs --test lib/*.test.ts",
+    "test": "node --import ./scripts/register-ts.mjs --test lib/*.test.ts mcp/*.test.ts",
     "typecheck": "tsc --noEmit",
     "data": "node --import ./scripts/register-ts.mjs scripts/data.mts",
     "ksef:test": "node --import ./scripts/register-ts.mjs scripts/ksef-test-env.mts",
     "tauri": "tauri",
     "tauri:dev": "tauri dev",
-    "tauri:build": "tauri build"
+    "tauri:build": "tauri build",
+    "mcp": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/register-ts.mjs mcp/server.mts"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.9.1",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "@radix-ui/react-accordion": "1.2.12",
     "@radix-ui/react-alert-dialog": "1.1.15",
     "@radix-ui/react-aspect-ratio": "1.1.8",
