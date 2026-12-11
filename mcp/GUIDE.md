@@ -2,8 +2,9 @@
 
 Hub to aplikacja desktopowa M.J. (NonoiseMedia, produkcja wideo): wyceny, projekty, kalendarz,
 klienci, ekipa, sprzęt, marketing i finanse firmy. Ten serwer daje dostęp do tych samych danych i
-tych samych obliczeń, z których korzysta aplikacja. Narzędzia `hub_*` tylko czytają. Jedyny zapis to `quote_save`: dopisuje NOWY projekt ze statusem
-„Wycena” (niczego istniejącego nie zmienia).
+tych samych obliczeń, z których korzysta aplikacja. Narzędzia `hub_*` tylko czytają. Zapisują: `quote_save`, `project_add`, `project_update`, `event_add`,
+`event_update`, `event_delete`, `crew_save` i `agent_undo`. Każdy zapis ma kopię zapasową i wpis w
+dzienniku agenta (`agent_journal`), z którego da się go cofnąć.
 
 ## Jak się poruszać
 
@@ -35,6 +36,25 @@ Reguły kalkulatora, o których warto wiedzieć: marża (`marginPercent`) to w n
 pozycja i nie obejmuje własnego sprzętu ani wypożyczalni; osoba „ja” to praca własna M.J. (nie jest
 kosztem); sprzęt `gratis` jedzie na plan, ale klient za niego nie płaci. Po zapisie wyceny nie da
 się jeszcze zmienić przez MCP — poprawki M.J. robi w hubie albo zapisujesz nową wycenę.
+
+## Zapis faktów (kalendarz, leady, faktury, wpłaty, projekty, ekipa)
+
+- **Jedno wydarzenie = jeden datowany fakt.** Dni zdjęciowe, terminy, lead, wysłana wycena, faktura,
+  wpłata, dosprzedaż, notatka — wszystko przez `event_add` (do 30 naraz). Pola rodzaju idą w `data`.
+- **Kwoty tylko z twardych danych** (faktura, wyciąg, mail). Nie szacuj i nie zaokrąglaj; gdy czegoś
+  brakuje, zapytaj. Faktura = kwota NETTO w zł (`amountNetto`); wpłata = kwota przelewu (`amount`).
+- **Skąd dane** wpisuj w `note` („mail klienta z 10.12”, „wyciąg mBank 11/2026”), a stały identyfikator
+  źródła w `ref` (id wiadomości, id operacji) — drugi zapis tego samego źródła zostanie odrzucony.
+- **Status projektu zmienia tylko `project_update`** i tylko gdy M.J. tego chce. Wydarzenia podpowiadają
+  status w `hints` — przekaż podpowiedź, nie zmieniaj sam. Przyjęcie zlecenia zamraża zatwierdzoną cenę;
+  przy kilku wariantach wyceny wariant wybiera M.J. w hubie.
+- **Nowy klient** powstaje przez wpisanie jego nazwy w projekcie (`project_add` albo `quote_save`).
+  Stałego klienta pisz dokładnie tak, jak w `hub_clients`, inaczej powstanie drugi.
+- **Po zapisie** powiedz krótko, co zapisałeś (z `records`) i przekaż `hints`. Pomyłka: `agent_undo`
+  z `journalId`. Usuwanie (`event_delete`) tylko na wyraźną prośbę.
+- Czego jeszcze NIE zapiszesz przez MCP: koszty stałe i subskrypcje, kampanie, sprzęt, koszty
+  Realizacji, dane klienta (NIP), decyzje KSeF, zmiany w zapisanej wycenie i PDF. Powiedz to wprost,
+  zamiast szukać obejścia.
 
 ## Zasady
 

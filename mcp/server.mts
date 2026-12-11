@@ -1,6 +1,6 @@
 /**
- * Serwer MCP huba (docs/PLAN-MCP.md) — etap 1: odczyt; etap 2: wyceny (jedyny zapis:
- * `quote_save` dopisuje NOWY projekt ze statusem „Wycena").
+ * Serwer MCP huba (docs/PLAN-MCP.md) — etap 1: odczyt (`hub_*`); etap 2: wyceny
+ * (`quote_*`); etap 3: zapis wydarzeń, projektów i ekipy z dziennikiem i cofaniem.
  *
  *   npm run mcp                      # stdio, dane „NonoiseMedia Hub"
  *   HUB_DIR=/inny/folder npm run mcp # inny folder danych (testy, kopia)
@@ -10,8 +10,8 @@
  * się kiedyś wystawić przez HTTP (telefon, inny agent).
  *
  * Folder danych jest wczytywany przy każdym wywołaniu: agent zawsze widzi to, co
- * hub zapisał przed chwilą. Narzędzia `hub_*` niczego nie zapisują; `quote_save` tylko
- * dopisuje nowy rekord (`hub-write.ts`), więc wszystko działa przy otwartej aplikacji.
+ * hub zapisał przed chwilą. Każdy zapis idzie przez `hub-write.ts` (ścisły schemat, kopia,
+ * dziennik agenta) i zmienia pojedyncze rekordy, więc działa przy otwartej aplikacji.
  * Na stdout idzie wyłącznie protokół — komunikaty diagnostyczne tylko na stderr.
  */
 
@@ -22,15 +22,16 @@ import { z } from 'zod'
 import { CLIENT_SORTS } from '../lib/client-stats'
 import { PROJECT_STATUSES } from '../lib/project-types'
 import { HUB_DIR, loadHub, type HubData } from './hub-data'
-import { addProject, hasProject } from './hub-write'
+import { addProject, applyChanges, hasProject, readJournal, undoEntry } from './hub-write'
 import { quoteBriefShape } from './quote-brief'
 import * as quotes from './quote-tools'
 import * as views from './views'
+import * as writes from './write-tools'
 
 const dir = process.env.HUB_DIR || HUB_DIR
 const guide = readFileSync(new URL('./GUIDE.md', import.meta.url), 'utf8')
 
-const server = new McpServer({ name: 'nonoise-hub', version: '0.2.0' }, { instructions: guide })
+const server = new McpServer({ name: 'nonoise-hub', version: '0.3.0' }, { instructions: guide })
 
 const periodShape = {
   kind: z.enum(['year', 'half', 'quarter', 'month']).optional().describe('Rodzaj okresu; domyślnie rok.'),
@@ -223,9 +224,170 @@ server.registerTool(
         status: 'Wycena',
         variants: planned.variants.map((v) => ({ label: v.label, totalNetto: v.figures.totalNetto, plan: v.figures.plan })),
         notes: planned.notes,
-        backup: written.backup,
+        journalId: written.journalId,
         whereToLook: 'Hub → Projekty. Projekt pojawi się po powrocie do okna huba (starsza wersja aplikacji: po jej ponownym uruchomieniu).',
       })
+    })
+)
+
+// ── Zapis (etap 3) ───────────────────────────────────────────────────────────
+
+const writing = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false }
+const noteField = z.string().max(300).optional().describe('Skąd te dane, np. „mail klienta z 10.12”, „wyciąg mBank 11/2026” — trafia do dziennika agenta.')
+const dateField = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
+const SEE = 'Zmiana pojawi się w hubie po powrocie do jego okna.'
+
+/** Wspólny koniec narzędzi zapisu: zapis, wpis dziennika, zwarta odpowiedź. */
+function commit(tool: string, note: string | undefined, plan: (hub: HubData, meta: writes.PlanMeta) => writes.Planned): Result {
+  return answer((hub) => {
+    const now = new Date()
+    const planned = plan(hub, { tool, now, note })
+    const written = applyChanges(dir, planned.changes, { tool, note, now })
+    return views.compact({ saved: true, journalId: written.journalId, records: planned.summary, hints: planned.hints, whereToLook: SEE })
+  })
+}
+
+const eventShape = {
+  kind: z.string().describe('Rodzaj: lead_in, reply_sent, quote_sent, follow_up, won, lost, prep_day, shoot_day, post_day, deadline, invoice_sent, invoice_paid, extra_sale, marketing, note.'),
+  date: dateField.describe('Dzień wydarzenia (dla faktury: data wystawienia, dla wpłaty: dzień przelewu).'),
+  endDate: dateField.optional().describe('Ostatni dzień włącznie — tylko prep_day, shoot_day, post_day, marketing, note.'),
+  time: z.string().regex(/^\d{2}:\d{2}$/).optional().describe('Godzina HH:mm — tylko lead_in, reply_sent, follow_up.'),
+  project: z.string().optional().describe('Projekt: id albo nazwa. Wymagany poza lead_in, note (opcjonalny) i marketing (bez projektu).'),
+  title: z.string().max(200).optional(),
+  notes: z.string().max(4000).optional(),
+  data: z
+    .record(z.unknown())
+    .optional()
+    .describe(
+      'Pola rodzaju. lead_in: channel, summary, quality (fake|good|very_good), campaignId, origin, contactName, email, phone. quote_sent: amountNetto, quoteVersion. lost: reason. prep_day/shoot_day: location. post_day: hours. deadline: what. invoice_sent: number, amountNetto (zł netto), dueDate, opcjonalnie issueDate, ksefNumber, currency, amountEur, fxRate, fxDate. invoice_paid: number (paruje z fakturą), amount. extra_sale: what, amountNetto, number, category, phase (before|on_set|after). marketing: campaign, spend.'
+    ),
+  ref: z.string().max(200).optional().describe('Stały identyfikator źródła (np. id wiadomości Gmail, id operacji bankowej) — chroni przed drugim zapisem tego samego.'),
+  allowDuplicate: z.boolean().optional(),
+}
+
+server.registerTool(
+  'event_add',
+  {
+    description: 'ZAPISUJE wydarzenia na osi czasu (do 30 naraz): dni zdjęciowe i terminy w kalendarzu, leady, wysłane wyceny, faktury, wpłaty, dosprzedaż, notatki. Kwoty tylko z twardych danych (faktura, wyciąg, mail) — nigdy z domysłu. Odmawia powtórki tej samej faktury lub wydarzenia. Statusu projektu nie zmienia (podpowie w hints).',
+    inputSchema: { events: z.array(z.object(eventShape).strict()).min(1).max(30), note: noteField },
+    annotations: writing,
+  },
+  async ({ events, note }) => commit('event_add', note, (hub, meta) => writes.planEvents(hub, events, meta))
+)
+
+server.registerTool(
+  'event_update',
+  {
+    description: 'ZMIENIA istniejące wydarzenie (id z hub_project → thread albo hub_calendar): datę, godzinę, projekt, tytuł, notatki, pola data (scalane; null usuwa pole). Wartości sprzed zmiany zostają w dzienniku.',
+    inputSchema: {
+      id: z.string().min(1),
+      date: dateField.optional(),
+      endDate: dateField.nullable().optional(),
+      time: z.string().regex(/^\d{2}:\d{2}$/).nullable().optional(),
+      project: z.string().nullable().optional(),
+      title: z.string().max(200).optional(),
+      notes: z.string().max(4000).optional(),
+      data: z.record(z.unknown()).optional(),
+      note: noteField,
+    },
+    annotations: writing,
+  },
+  async ({ note, ...patch }) => commit('event_update', note, (hub) => writes.planEventUpdate(hub, patch))
+)
+
+server.registerTool(
+  'event_delete',
+  {
+    description: 'USUWA wydarzenia (miękko: znikają z widoków, da się je przywrócić przez agent_undo albo w hubie). Tylko na wyraźną prośbę użytkownika.',
+    inputSchema: { ids: z.array(z.string().min(1)).min(1).max(30), note: noteField },
+    annotations: { ...writing, destructiveHint: true },
+  },
+  async ({ ids, note }) => commit('event_delete', note, (hub, meta) => writes.planEventDelete(hub, ids, meta.now))
+)
+
+const projectFields = {
+  name: z.string().max(200).optional(),
+  client: z.string().max(200).optional().describe('Dla stałego klienta DOKŁADNIE ta pisownia, co w hubie (hub_clients).'),
+  status: z.enum(PROJECT_STATUSES).optional().describe('quote = Wycena, won = W realizacji, done = Zakończony, lost = Nieprzyjęta.'),
+  date: dateField.optional().describe('Data księgowa — po niej projekt trafia do kwartału i roku.'),
+  notes: z.string().max(6000).optional(),
+  leadSource: z.string().optional().describe('Pochodzenie: google_ads, powracajacy, polecenie, networking, inne.'),
+  contact: z.object({ name: z.string().optional(), email: z.string().optional(), phone: z.string().optional() }).strict().optional(),
+}
+
+server.registerTool(
+  'project_add',
+  {
+    description: 'ZAPISUJE nowy projekt bez wyceny (np. nowy klient albo zapytanie, do którego wycena powstanie później). Z wyceną od razu — użyj quote_save. Nowy klient powstaje przez samo wpisanie jego nazwy.',
+    inputSchema: { ...projectFields, name: z.string().min(1).max(200), client: z.string().min(1).max(200), allowSameName: z.boolean().optional(), note: noteField },
+    annotations: writing,
+  },
+  async ({ allowSameName, note, ...fields }) =>
+    answer((hub) => {
+      const now = new Date()
+      const project = writes.newProject(hub, fields, { tool: 'project_add', now, note })
+      const written = addProject(dir, project, { allowSameName, tool: 'project_add', note, now })
+      return views.compact({ saved: hasProject(dir, project.id), projectId: project.id, name: project.name, client: project.client, journalId: written.journalId, whereToLook: SEE })
+    })
+)
+
+server.registerTool(
+  'project_update',
+  {
+    description: 'ZMIENIA pola projektu: nazwę, klienta, status, datę księgową, notatki, pochodzenie, kontakt. Zmiana statusu działa jak w hubie: przyjęcie zlecenia (W realizacji / Zakończony) zamraża zatwierdzoną cenę i dopisuje „Zlecenie potwierdzone”. Wyceny i kosztów nie zmienia.',
+    inputSchema: { project: z.string().min(1).describe('Id albo nazwa projektu.'), set: z.object(projectFields).strict(), note: noteField },
+    annotations: writing,
+  },
+  async ({ project, set, note }) => commit('project_update', note, (hub, meta) => writes.planProjectUpdate(hub, project, set, meta))
+)
+
+server.registerTool(
+  'crew_save',
+  {
+    description: 'ZAPISUJE osobę w Ekipie: nową (podaj name) albo zmianę istniejącej (podaj person). Role i stawki: nazwy ról z hub_price_list. Stawka = ile ta osoba bierze za dzień ode mnie (zł netto).',
+    inputSchema: {
+      person: z.string().optional().describe('Istniejąca osoba: id albo imię i nazwisko. Pominięte = nowa osoba.'),
+      name: z.string().max(120).optional(),
+      roles: z.array(z.string()).max(12).optional(),
+      rate: z.number().finite().nonnegative().optional(),
+      roleRates: z.array(z.object({ role: z.string(), rate: z.number().finite().nonnegative(), note: z.string().optional() }).strict()).max(12).optional(),
+      phone: z.string().max(60).optional(),
+      email: z.string().max(120).optional(),
+      city: z.string().max(80).optional(),
+      notes: z.string().max(2000).optional(),
+      note: noteField,
+    },
+    annotations: writing,
+  },
+  async ({ note, ...input }) => commit('crew_save', note, (hub, meta) => writes.planCrew(hub, input, meta))
+)
+
+server.registerTool(
+  'agent_journal',
+  {
+    description: 'Dziennik zapisów agenta: co, kiedy i skąd zostało dodane lub zmienione przez MCP (najnowsze pierwsze). Użyj, gdy użytkownik pyta „co dodał agent” albo coś się nie zgadza.',
+    inputSchema: {
+      limit: z.number().int().optional().describe('Domyślnie 20.'),
+      since: dateField.optional().describe('Tylko wpisy od tego dnia.'),
+      file: z.enum(['projects.json', 'events.json', 'crew.json']).optional(),
+      includeUndone: z.boolean().optional().describe('false = bez cofniętych wpisów i samych cofnięć.'),
+    },
+    annotations: readOnly,
+  },
+  async (arg) => answer(() => writes.journalView(readJournal(dir), arg))
+)
+
+server.registerTool(
+  'agent_undo',
+  {
+    description: 'COFA jeden wpis dziennika (id z agent_journal): dodane rekordy są miękko usuwane, zmienione pola wracają do poprzednich wartości. Odmawia, jeśli te pola zmieniono później — niczyjej pracy nie nadpisuje.',
+    inputSchema: { journalId: z.string().min(1), note: noteField },
+    annotations: { ...writing, destructiveHint: true },
+  },
+  async ({ journalId, note }) =>
+    answer(() => {
+      const written = undoEntry(dir, journalId, { note })
+      return views.compact({ undone: journalId, journalId: written.journalId, records: written.changes.map((c) => c.label), whereToLook: SEE })
     })
 )
 

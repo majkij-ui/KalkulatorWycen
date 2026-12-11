@@ -204,10 +204,12 @@ No AI inside the app; Claude works in the chat and writes the same files.
 `npm run mcp` starts the MCP server (`mcp/server.mts`, plan `docs/PLAN-MCP.md`): `mcp/hub-data.ts`
 loads the data folder through the same schemas, `mcp/views.ts` returns compact views built from `lib/`
 calculations. A new screen-level number an agent should see = a view there, never a second calculation.
-The only write through MCP is `quote_save` (`mcp/hub-write.ts`): it appends one new project in status
-„Wycena" (strict schema, backup, temp file + rename) and never changes an existing record; the hub adopts
-such records on window focus (`lib/project-adopt.ts`). Changing existing records through MCP is stage 3;
-until then the lanes above are the only way to do that.
+Writes through MCP go through one function, `applyChanges` in `mcp/hub-write.ts`: add a record or set
+fields of one record (strict schema, backup, temp file + rename), with a line in `agent-journal.json`
+that `agent_undo` can revert. It writes `projects.json`, `events.json` and `crew.json`; records it adds
+are marked (`source.type: 'mcp'` / `agentSource`) and every record it changes gets `agentRev`. The hub
+adopts new and agent-changed projects on window focus (`lib/project-adopt.ts`); events and crew reload
+on focus anyway. Other collections are still written only through the lanes above.
 
 ## What only the desktop app can prove
 

@@ -186,3 +186,45 @@ Verified: `tsc` clean, `npm test` 1217 pass; end-to-end through the stdio server
 real data: save of a two-variant quote added one row (154 → 155), all earlier rows byte-identical,
 year report differed only in „Wyceny w toku" (2 → 3, +5 801 zł), a repeated save was refused.
 Not verified: the focus-adopt in the built desktop app (needs a release).
+
+### Stage 3a (2026-12-11) — writes for events, projects and crew; journal and undo
+
+Server 0.3.0, 21 tools. New: `event_add` (batch of up to 30), `event_update`, `event_delete`,
+`project_add`, `project_update`, `crew_save`, `agent_journal`, `agent_undo`.
+
+- **One write function** (`mcp/hub-write.ts`, `applyChanges`): a change is „add a record" or „set these
+  fields of a record" (delete = `deletedAt`). All changes of a call are dry-run on fresh files before the
+  first write; per file: strict schema check of the touched fields (the rest of the record stays byte for
+  byte), backup `backups/mcp-<file>.<stamp>.json` (own backups pruned to 40 per file), temp file +
+  rename, retry when the hub wrote in between. Writable collections are listed in `WRITABLE`
+  (`projects.json`, `events.json`, `crew.json`) — a new tab = a new entry there plus its planner.
+- **Journal** `agent-journal.json` (new file in the data folder, written only by the server): one entry
+  per call with tool, note and, per record, the changed fields before and after. `agent_undo` reverts an
+  entry: added records are soft-deleted, changed fields restored; it refuses when those fields were
+  changed later or the record was deleted since. An undo is itself a journal entry.
+- **Agent mark:** added events carry `source {type: 'mcp', tool, note, ref}`; added projects and people
+  `agentSource`; every record the server changes gets `agentRev` (ISO time).
+- **Planners** (`mcp/write-tools.ts`) reuse the app's rules: the event-kind registry (allowed `data`
+  fields per kind, plus the fields imports already write for invoices), scope (project / business),
+  one-day vs range, timed kinds; `statusChangePatch` (acceptance freezes the approved price) and
+  `wonEventToAdd`; a project with several quote variants cannot be accepted through MCP (M.J. picks the
+  variant in the hub). An event never changes the project status — the answer carries a hint.
+- **Duplicates:** the same invoice number, the same `source.ref` (also when the earlier record was
+  deleted by the user) and an identical event are refused; `allowDuplicate` overrides the first and last.
+- **Hub side:** on window focus the project list also adopts records whose `agentRev` differs from the
+  copy in memory (`adoptExternalProjects`), drops their cached quote documents, and skips projects with
+  unsaved quote edits. Events and crew already reload on focus.
+
+Verified: `tsc` clean, `npm test` 1228 pass. End-to-end through the stdio server on a COPY of the real
+data: three shoot days, a deadline and an invoice added to a real quote, acceptance (price frozen, „won"
+event added), a payment, a new person and a new project; the year report moved by exactly that invoice
+(revenue +9 974 zł, one quote fewer in progress); undoing all five entries brought the report and the
+project back to the starting state, earlier rows byte-identical. A repeated invoice and a misspelled
+field were refused.
+
+Not done (stage 3b): the visible „dodane przez agenta" mark, filter and journal view in the hub;
+writes for fixed costs and subscriptions, campaigns and leads' campaign links, client details, gear,
+Realizacja costs, KSeF decisions, bank-statement matching as one tool; focus reload for the contexts
+that still lack it (equipment, finances). Known limit: if the hub saves the SAME record from an edit
+form that was open while the agent changed it, the hub's copy wins (the journal still shows the
+agent's change).
