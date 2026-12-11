@@ -16,7 +16,7 @@ import { join } from 'node:path'
 import type { z } from 'zod'
 import { clientGroupSchema, type ClientGroup } from '../lib/client-groups'
 import { companySchema, pickCompany, type CompanySettings } from '../lib/company-settings-core'
-import { crewMemberSchema, crewRoleSchema, type CrewMember, type CrewRole } from '../lib/crew-types'
+import { crewMemberSchema, crewRoleSchema, resolveCrewRoles, type CrewMember, type CrewRole } from '../lib/crew-types'
 import { eventSchema, type TimelineEvent } from '../lib/event-types'
 import { gearSpreadSettings, type GearSpreadSettings } from '../lib/gear-costs'
 import { companyTaxRate } from '../lib/margin-ledger'
@@ -57,6 +57,7 @@ export interface HubData {
   campaigns: Campaign[]
   /** Wszyscy ludzie nieusunięci, także wycofani. */
   crew: CrewMember[]
+  /** Role z bazy razem z wbudowanymi (`resolveCrewRoles`), także wycofane. */
   crewRoles: CrewRole[]
   groups: ClientGroup[]
   company: CompanySettings | null
@@ -109,6 +110,7 @@ export function loadHub(dir: string = HUB_DIR, now: Date = new Date()): HubData 
   const events = alive(readCollection(dir, 'events.json', eventSchema))
   const company = pickCompany(readCollection(dir, 'company.json', companySchema))
   const taxRatePercent = companyTaxRate(company)
+  const pricing = companyPricing(company)
   return {
     dir,
     today,
@@ -120,10 +122,11 @@ export function loadHub(dir: string = HUB_DIR, now: Date = new Date()): HubData 
     gearKits: readCollection(dir, 'gear-kits.json', gearKitSchema),
     campaigns: alive(readCollection(dir, 'campaigns.json', campaignSchema)),
     crew: alive(readCollection(dir, 'crew.json', crewMemberSchema)),
-    crewRoles: readCollection(dir, 'crew-roles.json', crewRoleSchema),
+    // Jak w aplikacji: role z pliku + wbudowane (ReżOp, Gafer…) ze stawkami z cennika.
+    crewRoles: resolveCrewRoles(readCollection(dir, 'crew-roles.json', crewRoleSchema), pricing),
     groups: readCollection(dir, 'client-groups.json', clientGroupSchema),
     company,
-    pricing: companyPricing(company),
+    pricing,
     taxRatePercent,
     gearSpread: gearSpreadSettings(company),
     leads: leadsFromEvents(events),

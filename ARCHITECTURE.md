@@ -201,10 +201,13 @@ No AI inside the app; Claude works in the chat and writes the same files.
 
 ## How agents read data (MCP)
 
-`npm run mcp` starts a read-only MCP server (`mcp/server.mts`, plan `docs/PLAN-MCP.md`): `mcp/hub-data.ts`
+`npm run mcp` starts the MCP server (`mcp/server.mts`, plan `docs/PLAN-MCP.md`): `mcp/hub-data.ts`
 loads the data folder through the same schemas, `mcp/views.ts` returns compact views built from `lib/`
 calculations. A new screen-level number an agent should see = a view there, never a second calculation.
-Writes through MCP are stage 3 of the plan; until then the lanes above are the only way to write.
+The only write through MCP is `quote_save` (`mcp/hub-write.ts`): it appends one new project in status
+„Wycena" (strict schema, backup, temp file + rename) and never changes an existing record; the hub adopts
+such records on window focus (`lib/project-adopt.ts`). Changing existing records through MCP is stage 3;
+until then the lanes above are the only way to do that.
 
 ## What only the desktop app can prove
 
