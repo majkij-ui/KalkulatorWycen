@@ -42,6 +42,13 @@ export const WRITABLE: Record<string, AnySchema> = {
   'ksef-decisions.json': ksefDecisionSchema,
 }
 
+/**
+ * Pliki, w których hub usuwa rekordy naprawdę (nie zna tam `deletedAt`): decyzja z
+ * `deletedAt` dalej by obowiązywała. Tu cofnięcie dodania = usunięcie rekordu, a
+ * usunięty rekord zostaje w całości w dzienniku i cofnięcie go przywraca.
+ */
+export const HARD_DELETE = new Set(['client-details.json', 'ksef-decisions.json'])
+
 export const JOURNAL_FILE = 'agent-journal.json'
 const BACKUP_PREFIX = 'mcp-'
 const BACKUPS_KEPT = 40
@@ -51,6 +58,7 @@ export type Item = Record<string, unknown> & { id: string }
 export type Change =
   | { op: 'add'; file: string; item: Item; label: string }
   | { op: 'update'; file: string; id: string; set: Record<string, unknown>; unset?: string[]; label: string }
+  | { op: 'remove'; file: string; id: string; label: string }
 
 /** Znacznik rekordu zapisanego przez agenta — po nim hub pokaże „dodane przez agenta". */
 export interface AgentSource {
@@ -63,7 +71,7 @@ export interface AgentSource {
 export interface JournalChange {
   file: string
   id: string
-  op: 'add' | 'update'
+  op: 'add' | 'update' | 'remove'
   label: string
   /** Tylko zmienione pola; pole, którego wcześniej nie było, jest na liście `absentBefore`. */
   before?: Record<string, unknown>
@@ -177,6 +185,12 @@ function applyToItems(file: string, items: Item[], changes: Change[], nowIso: st
     const index = next.findIndex((item) => item?.id === change.id)
     if (index < 0) throw new Error(`${file}: nie ma rekordu ${change.id}`)
     const current = next[index]
+    if (change.op === 'remove') {
+      if (!HARD_DELETE.has(file)) throw new Error(`${file}: rekordy usuwa się tu przez deletedAt`)
+      next.splice(index, 1)
+      journal.push({ file, id: change.id, op: 'remove', label: change.label, before: current })
+      continue
+    }
     const unset = change.unset ?? []
     const keys = [...Object.keys(change.set), ...unset]
     if (keys.includes('id')) throw new Error(`${file}: id rekordu się nie zmienia`)
@@ -304,11 +318,22 @@ export function undoEntry(dir: string, entryId: string, meta: { note?: string; n
   const changes: Change[] = []
   for (const change of [...entry.changes].reverse()) {
     const current = readRaw(dir, change.file).items.find((item) => item?.id === change.id)
+    if (change.op === 'remove') {
+      if (current) conflicts.push(`${change.label}: rekord został później zapisany na nowo`)
+      else changes.push({ op: 'add', file: change.file, item: change.before as Item, label: `cofnięcie: ${change.label}` })
+      continue
+    }
     if (!current) {
+      // W pliku z twardym usuwaniem brak dodanego rekordu znaczy, że hub już go usunął.
+      if (change.op === 'add' && HARD_DELETE.has(change.file)) continue
       conflicts.push(`${change.label}: rekordu nie ma już w pliku`)
       continue
     }
     if (change.op === 'add') {
+      if (HARD_DELETE.has(change.file)) {
+        changes.push({ op: 'remove', file: change.file, id: change.id, label: `cofnięcie: ${change.label}` })
+        continue
+      }
       if (current.deletedAt) continue
       changes.push({ op: 'update', file: change.file, id: change.id, set: { deletedAt: now.toISOString() }, label: `cofnięcie: ${change.label}` })
       continue

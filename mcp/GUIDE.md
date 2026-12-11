@@ -3,7 +3,8 @@
 Hub to aplikacja desktopowa M.J. (NonoiseMedia, produkcja wideo): wyceny, projekty, kalendarz,
 klienci, ekipa, sprzęt, marketing i finanse firmy. Ten serwer daje dostęp do tych samych danych i
 tych samych obliczeń, z których korzysta aplikacja. Narzędzia `hub_*` tylko czytają. Zapisują: `quote_save`, `project_add`, `project_update`, `event_add`,
-`event_update`, `event_delete`, `crew_save`, `ksef_apply` i `agent_undo` (`ksef_sync` odświeża tylko kopię faktur). Każdy zapis ma kopię zapasową i wpis w
+`event_update`, `event_delete`, `crew_save`, `ksef_apply`, `ksef_purchase_decide`, `bank_import`, `bank_apply`
+i `agent_undo` (`ksef_sync` odświeża tylko kopię faktur). Każdy zapis ma kopię zapasową i wpis w
 dzienniku agenta (`agent_journal`), z którego da się go cofnąć.
 
 ## Jak się poruszać
@@ -53,7 +54,7 @@ się jeszcze zmienić przez MCP — poprawki M.J. robi w hubie albo zapisujesz n
 - **Po zapisie** powiedz krótko, co zapisałeś (z `records`) i przekaż `hints`. Pomyłka: `agent_undo`
   z `journalId`. Usuwanie (`event_delete`) tylko na wyraźną prośbę.
 - Czego jeszcze NIE zapiszesz przez MCP: koszty stałe i subskrypcje, kampanie, sprzęt, koszty
-  Realizacji, faktury zakupowe z KSeF, zmiany w zapisanej wycenie i PDF. Powiedz to wprost,
+  Realizacji, przypisanie wiersza faktury do sprzętu, zmiany w zapisanej wycenie i PDF. Powiedz to wprost,
   zamiast szukać obejścia.
 
 ## Faktury z KSeF
@@ -67,7 +68,29 @@ się jeszcze zmienić przez MCP — poprawki M.J. robi w hubie albo zapisujesz n
 - Różnice kwot (faktura ≠ cena w hubie) i zmiany nazw klientów rozstrzyga M.J. w hubie
   (Finanse → Zgodność z KSeF); przekaż mu podpowiedź z `hints`.
 - Dopasowanie „tylko po kwocie" (`needsCheck`) zawsze potwierdź, zanim zapiszesz.
-- Faktur zakupowych ten serwer jeszcze nie obsługuje. W KSeF niczego nie wystawiamy ani nie zmieniamy.
+- W KSeF niczego nie wystawiamy ani nie zmieniamy.
+
+## Faktury zakupowe (KSeF)
+
+1. `ksef_purchases` — faktury zakupu rozpisane na wiersze; domyślnie tylko te z wierszami „DO DECYZJI".
+2. Pokaż M.J. listę i zaproponuj rozstrzygnięcia; zapisuj przez `ksef_purchase_decide` dopiero po jego zgodzie:
+   - `category` — paliwo, samochód, subskrypcje, koszt projektu, biuro, inne (wiersz, cała faktura albo
+     `allFromSeller` = wszystkie faktury sprzedawcy, także przyszłe — o regułę sprzedawcy zawsze zapytaj);
+   - `notCompany: true` — faktura nie dotyczy firmy (prywatna): poza kosztami, VAT 0%;
+   - `vatPercent` — ile VAT idzie do odliczenia (paliwo hub sam liczy jako 50%).
+- Nie zgaduj: zabawka czy prezent to pytanie do M.J., nie decyzja agenta. Wiersz, który jest sprzętem
+  (kamera, obiektyw, statyw), zostaw — przypisuje się go do katalogu w hubie (Sprzęt → Zakupy KSeF).
+- Decyzje widać w hubie po ponownym wejściu na ekran Sprzęt → Zakupy KSeF / Finanse.
+
+## Wyciąg z banku
+
+1. `bank_import` — plik „Lista operacji" z mBanku (CSV): `path` do pliku na komputerze M.J. albo `text`.
+2. `bank_review` — które faktury są zapłacone i kiedy, co hub by zapisał w projektach (`toSave`),
+   wpłaty bez faktury, przelewy podatków i ZUS z datami.
+3. `bank_apply` — po zgodzie M.J.: wpłaty w projektach (dzień i kwota z banku). Dopasowanie „po samej
+   kwocie" (`needsConfirm`) wymaga jego potwierdzenia: `confirm [{operationId, ksefNumber}]`.
+- Podatków i ZUS się nie zapisuje: hub liczy je wprost z wyciągu. Powiedz M.J., kiedy co zapłacił, z `taxTransfers`.
+- Faktura „brak wpłaty w wyciągu" przy starym wyciągu to nie zaległość — poproś o nowszy plik.
 
 ## Zasady
 

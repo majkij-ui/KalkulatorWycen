@@ -27,6 +27,7 @@ import { HUB_DIR, loadHub, type HubData } from './hub-data'
 import { addProject, applyChanges, hasProject, readJournal, undoEntry } from './hub-write'
 import { quoteBriefShape } from './quote-brief'
 import * as ksef from './ksef-tools'
+import * as money from './money-in-out-tools'
 import * as quotes from './quote-tools'
 import * as views from './views'
 import * as writes from './write-tools'
@@ -34,7 +35,7 @@ import * as writes from './write-tools'
 const dir = process.env.HUB_DIR || HUB_DIR
 const guide = readFileSync(new URL('./GUIDE.md', import.meta.url), 'utf8')
 
-const server = new McpServer({ name: 'nonoise-hub', version: '0.4.0' }, { instructions: guide })
+const server = new McpServer({ name: 'nonoise-hub', version: '0.5.0' }, { instructions: guide })
 
 const periodShape = {
   kind: z.enum(['year', 'half', 'quarter', 'month']).optional().describe('Rodzaj okresu; domyślnie rok.'),
@@ -476,6 +477,95 @@ server.registerTool(
     annotations: writing,
   },
   async ({ note, ...arg }) => commit('ksef_apply', note, (hub, meta) => ksef.planKsefApply(hub, arg, meta))
+)
+
+// ── KSeF: faktury zakupowe ───────────────────────────────────────────────────
+
+server.registerTool(
+  'ksef_purchases',
+  {
+    description: 'Faktury zakupowe z KSeF rozpisane na wiersze (to samo co Sprzęt → Zakupy KSeF): co jest sprzętem, jaka kategoria wydatku, co nie dotyczy firmy, ile VAT do odliczenia i co czeka na decyzję; sumy kosztów wg kategorii. Domyślnie tylko faktury z wierszami do decyzji. Niczego nie zapisuje.',
+    inputSchema: {
+      from: dateField.optional().describe('Od daty wystawienia; domyślnie 2026-02-01.'),
+      to: dateField.optional(),
+      all: z.boolean().optional().describe('Także faktury już rozstrzygnięte.'),
+      seller: z.string().optional().describe('Fragment nazwy albo NIP sprzedawcy.'),
+      limit: z.number().int().min(1).max(100).optional(),
+    },
+    annotations: readOnly,
+  },
+  async (arg) => answer((hub) => views.compact(money.purchasesReview(hub, arg)))
+)
+
+server.registerTool(
+  'ksef_purchase_decide',
+  {
+    description: 'ZAPISUJE decyzje o fakturach zakupowych, po zgodzie użytkownika: kategoria wydatku (wiersz, cała faktura albo wszystkie faktury sprzedawcy), „nie dotyczy firmy” (odrzucenie: poza kosztami firmy, VAT 0%), udział VAT do odliczenia (np. paliwo 50%). Te same decyzje co w hubie; cofnięcie przez agent_undo.',
+    inputSchema: {
+      decisions: z
+        .array(
+          z
+            .object({
+              invoice: z.string().min(1).describe('Numer KSeF faktury z ksef_purchases (albo jej numer, gdy jednoznaczny).'),
+              line: z.number().int().optional().describe('Numer wiersza; bez niego — cała faktura.'),
+              category: z.enum(['fuel', 'car', 'subscription', 'project', 'office', 'other']).optional().describe('Paliwo, samochód, subskrypcje i usługi stałe, koszt projektu, biuro, inne.'),
+              allFromSeller: z.boolean().optional().describe('Kategoria dla wszystkich faktur tego sprzedawcy, także przyszłych.'),
+              notCompany: z.boolean().optional().describe('true = faktura nie dotyczy firmy; false = cofa to.'),
+              vatPercent: z.union([z.literal(0), z.literal(50), z.literal(100)]).optional().describe('Ile VAT z faktury idzie do odliczenia.'),
+              clear: z.boolean().optional().describe('Usuwa decyzje tej faktury albo wiersza — wraca „do decyzji”.'),
+            })
+            .strict()
+        )
+        .min(1)
+        .max(60),
+      note: noteField,
+    },
+    annotations: writing,
+  },
+  async ({ decisions, note }) => commit('ksef_purchase_decide', note, (hub, meta) => money.planPurchaseDecisions(hub, decisions, meta))
+)
+
+// ── Wyciąg z banku ───────────────────────────────────────────────────────────
+
+server.registerTool(
+  'bank_import',
+  {
+    description: 'Wczytuje do huba plik z banku („Lista operacji” mBanku, CSV) — to samo co „Wczytaj wyciąg” w Finansach. Podaj path (pełna ścieżka do pliku na tym komputerze) albo text (treść pliku). Operacje już znane się nie dublują. W projektach nic nie zmienia; podatki i ZUS hub policzy z wyciągu sam.',
+    inputSchema: {
+      path: z.string().optional().describe('Pełna ścieżka do pliku CSV.'),
+      text: z.string().optional().describe('Treść pliku CSV, gdy nie ma ścieżki.'),
+      name: z.string().max(120).optional().describe('Nazwa pliku do listy wczytanych wyciągów.'),
+    },
+    annotations: { ...writing, idempotentHint: true },
+  },
+  async (arg) => answer(() => views.compact(money.importBank(dir, arg, new Date())))
+)
+
+server.registerTool(
+  'bank_review',
+  {
+    description: 'Wyciąg z banku zestawiony z fakturami sprzedaży z KSeF (jak Finanse → Zgodność z KSeF): które faktury są zapłacone i kiedy, które po terminie, jakie wpłaty hub by zapisał w projektach, wpłaty bez faktury, przelewy podatków i ZUS z datami. Niczego nie zapisuje.',
+    inputSchema: { from: dateField.optional().describe('Domyślnie 2026-02-01.'), to: dateField.optional() },
+    annotations: readOnly,
+  },
+  async (arg) => answer((hub) => views.compact(money.bankReview(hub, arg)))
+)
+
+server.registerTool(
+  'bank_apply',
+  {
+    description: 'ZAPISUJE w projektach wpłaty za faktury według wyciągu (dzień i kwota z banku), po zgodzie użytkownika — dokładnie to, co pokazał bank_review w toSave. Także decyzje o przelewach: confirm (ten przelew to zapłata tej faktury), notInvoice, ignore. Wpis w dzienniku, cofnięcie przez agent_undo.',
+    inputSchema: {
+      projects: z.array(z.string().min(1)).max(40).optional().describe('Projekty z toSave (projectId albo nazwa).'),
+      allConfident: z.boolean().optional().describe('Wszystkie projekty z toSave (same pewne dopasowania).'),
+      confirm: z.array(z.object({ operationId: z.string().min(1), ksefNumber: z.string().min(1) }).strict()).max(20).optional(),
+      notInvoice: z.array(z.string().min(1)).max(20).optional().describe('operationId przelewów, które nie są zapłatą faktury.'),
+      ignore: z.array(z.string().min(1)).max(40).optional().describe('operationId wpłat do pominięcia.'),
+      note: noteField,
+    },
+    annotations: writing,
+  },
+  async ({ note, ...arg }) => commit('bank_apply', note, (hub, meta) => money.planBankApply(hub, arg, meta))
 )
 
 await server.connect(new StdioServerTransport())

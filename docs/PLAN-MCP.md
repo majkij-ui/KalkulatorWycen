@@ -252,3 +252,30 @@ and the year report returned to the original; a second apply was refused; undo r
 `ksef_sync` on the copy fetched 1 new sales and 9 purchase invoices, and the review proposed adding
 invoice 1/12/2026 (11 980 zł) to the matching project. Purchase invoices (reject / comment / VAT share)
 and bank-statement payments are not covered yet.
+
+### Stage 3a, purchases and bank (2026-12-11)
+
+Server 0.5.0, 29 tools (`mcp/money-in-out-tools.ts`).
+
+- `ksef_purchases` = Sprzęt → „Zakupy KSeF" as data (`purchaseBook`, `purchaseTotals`,
+  `purchaseVatShare`). `ksef_purchase_decide` writes the decisions the hub writes: `purchase_category`
+  for a line, an invoice or a seller (`categoryDecision`), and `purchase_vat` (0 = „nie dotyczy firmy",
+  50, 100). Linking a line to an equipment item is not here (that is a write to `equipment.json`).
+- `bank_import` = „Wczytaj wyciąg": `parseMbankList` + `mergeBankFile` into `bank/operacje.json` (own
+  backup, temp file + rename; not in the journal — known operations never duplicate, so a repeat is
+  harmless). `bank_review` = `matchPayments` + `paymentChanges` + `paymentView` + `taxSummary`.
+  `bank_apply` writes what the hub's „Zastosuj" writes for payments (`invoice_paid` with
+  `source {type: 'bank', via: 'mcp'}`, or `applyPaymentUpdate`) and the `bank_assign` / `bank_ignore`
+  decisions. Taxes and ZUS are derived by the hub from the statement; nothing is written for them.
+- **Hard delete for decisions.** The hub removes records from `ksef-decisions.json` and
+  `client-details.json` for real and does not know `deletedAt` there, so a soft-deleted decision would
+  still apply. `applyChanges` got a `remove` operation for these two files (`HARD_DELETE`): the whole
+  record is kept in the journal, undoing an add removes the record, undoing a remove restores it. This
+  also fixes undo of `ksef_apply … assign`, which until now left the decision in force.
+
+Verified: 1237 tests. On a copy of the real data through the server: three purchase decisions (one
+„nie dotyczy firmy", one seller rule, one line) moved 8 lines out of „do decyzji" and company cost from
+40 458,67 to 40 381,50 zł; the year report did not change (purchases do not feed it); undo restored the
+totals. A bank payment removed from the copy was proposed, saved (year report back to the original),
+refused the second time and undone. `bank_import` was tested on a synthetic mBank file only.
+Open: decisions and the bank copy show in the hub after re-entering the screen (no focus reload there).

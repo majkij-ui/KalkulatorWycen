@@ -451,7 +451,7 @@ export function journalView(entries: JournalEntry[], arg: { limit?: number; sinc
       undoes: entry.undoes,
       changes: entry.changes.map((change) => ({
         what: change.label,
-        op: change.op === 'add' ? 'dodano' : 'zmieniono',
+        op: change.op === 'add' ? 'dodano' : change.op === 'remove' ? 'usunięto' : 'zmieniono',
         id: change.id,
         file: change.file,
         fields: change.op === 'update' ? [...new Set([...Object.keys(change.after ?? {}), ...Object.keys(change.before ?? {})])].filter((k) => k !== 'quote' && k !== 'financials') : undefined,
