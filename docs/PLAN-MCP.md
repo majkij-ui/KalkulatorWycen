@@ -1,0 +1,145 @@
+# Plan — MCP: the hub as a workspace for AI agents
+
+Started 2026-12-11 (M.J. + Claude). Goal: an agent works **on** the hub instead of next to it — builds
+quotes from a brief and a client mail with M.J.'s prices and structure, and reads and writes marketing,
+finance, calendar, clients, crew and gear without anybody pasting reports into a chat.
+
+## 1. Decisions (interview, 2026-12-11)
+
+| # | Topic | Decision |
+|---|---|---|
+| 1 | Clients | Claude on the Mac today (chat or Claude Code, the same server serves both). Must stay **agent-agnostic** (plain MCP, no Claude-only features in the core). Phone/remote is parked but must not be blocked: the tools live in a transport-independent module, stdio today, HTTP later. |
+| 2 | Hub open | Yes — the hub is open during the conversation and M.J. wants to see changes at once. Live external writes are therefore a requirement, not an option (stage 3). |
+| 3 | Autonomy | Quotes are saved directly as drafts. Money facts (invoices, payments, costs) are also written **directly**, without Skrzynka — the agent gets hard data. Safety fuse instead of review: every record an agent writes is marked (`source.type = 'mcp'`), listed in an agent journal, filterable in the hub and reversible. |
+| 4 | Quote brief | Client mail + M.J.'s comments; both vary. The agent must anchor on history: similar past quotes, the same client's earlier jobs, recurring patterns, price ranges. It may point out a weak past quote, but M.J.'s own style is the default. |
+| 4b | Compact memory | A small, evolving „pricing playbook" (rules and patterns per client and per job type) distilled from history, so a fresh agent reads one short place instead of every past quote. See §4. |
+| 5 | End of a quote | (1) one or two draft variants (cheaper / dearer) → M.J. reviews → (2) PDF, where the agent writes the row descriptions in M.J.'s style, learnt from past PDFs → (3) a draft reply mail with the PDF. |
+| 6 | Marketing | Beta in practice. The agent should join hub data with live Google Ads and GA4 (connectors M.J. already has) — the MCP only has to expose the hub side cleanly (campaign ids, lead click ids, dates). |
+| 7 | Finance | KSeF sales invoices are reliable; purchase invoices need rejecting / commenting (e.g. fuel, 50 % VAT). Plus bank CSV statements handed to the agent to mark when invoices were paid and taxes transferred. |
+| 8 | Analysis | Ready metrics by default, raw rows (CSV) on request. |
+| 9 | Privacy | Client names, crew rates, tax ids may go to the model; never tokens or passwords. |
+| 10 | Scope | **Every tab read and write** in the end: whatever M.J. can do in the hub (an event on any day, a new client, a new crew member…) the agent can do too. Order: read first, then write tab by tab. |
+| 11 | Schedules | None for now. |
+
+## 2. Architecture
+
+```
+Claude (chat / Code)  ──stdio──►  mcp/server.mts ──►  mcp/views.ts  (compact answers)
+other agents, later   ──HTTP───►        │        ──►  mcp/hub-data.ts (reads the data folder)
+                                        └────────►  lib/*  (the same schemas and calculations as the app)
+```
+
+- The server is a small Node process in this repo. It imports `lib/` directly, so every number an agent
+  sees is the hub's number. An agent never computes money itself: it sends a draft, the server answers
+  with the breakdown.
+- **Token rule:** `projects.json` is ~700 KB and `events.json` ~300 KB (≈ 250–300 k tokens raw). A tool never
+  returns a raw file — only derived, compact views with ids for drilling down, a `limit`, and rounded
+  money.
+- **Transport-independent:** `mcp/views.ts` and the tool list know nothing about stdio. Remote access
+  (phone, another vendor's agent) = the same tools behind Streamable HTTP with a token; needs a machine
+  that is on (the Mac with a tunnel, or the data folder synced to a small server). Parked.
+- **Instructions:** `mcp/GUIDE.md` is sent as the server's `instructions` and by `hub_guide` — glossary,
+  the four money layers, the rules („never change a number silently"), how to walk the tools.
+
+## 3. Stages
+
+### Stage 1 — read-only server (this session)
+No write path at all; safe with the hub open. Tools: `hub_guide`, `hub_overview`, `hub_projects`,
+`hub_project`, `hub_report` (the S5 period report as Markdown), `hub_clients`, `hub_marketing`,
+`hub_calendar`, `hub_price_list`, `hub_rows` (CSV rows for the agent's own analysis).
+Tests run on a fixture folder; a read-only smoke run on the real data folder.
+
+### Stage 2 — quotes
+- `quote_brief` schema: a compact, described input (shoot days, crew roles, gear kit, deliverables,
+  travel, extras, margin) translated to `QuoteData` by the server — the agent never writes the 70-field
+  shape by hand.
+- `quote_preview` (no save): breakdown by phase, totals, margin — iterate until right.
+- `quote_similar`: past quotes ranked by client, job type, size; returns compact cards (what was priced,
+  PDF total, final price, margin, won/lost).
+- `quote_save`: a new project in status „Wycena" or a variant A/B/C of an existing one, marked as written
+  by an agent.
+- First write path. Until stage 3 is in, it goes through the existing `project_new` proposal in Skrzynka.
+
+### Stage 3 — live writes with the hub open
+- Hub: reload projects (and the other collections that do not yet) when the window regains focus; the quote
+  document store drops a cached document whose file copy is newer; a write checks the file revision first.
+  The hub already flushes pending edits on blur, so the hand-over „hub → chat → hub" is clean.
+- Server: one write function for all collections — strict schema parse (as `npm run data -- apply`),
+  backup, tmp + rename, `source: { type: 'mcp', agent, at, note }`, a line in `agent-journal.json`.
+- Hub: a subtle „dodane przez agenta" mark, a filter, and a journal view with undo (soft delete /
+  restore previous value).
+- Then write tools tab by tab: calendar events, leads and campaigns, invoices / payments / fixed costs,
+  clients and client details, crew, gear, Realizacja costs, KSeF decisions (reject / comment a purchase
+  invoice), bank statement matching.
+
+### Stage 4 — PDF and mail
+- `pdf_examples`: past PDF drafts (row titles and descriptions) for the same client / job type — the
+  material the agent learns the tone from.
+- `pdf_draft_save`: the agent writes row descriptions and texts into `pdfDraft`; M.J. opens the PDF tab
+  and exports. The PDF file itself is rendered in the app window (html2canvas + jsPDF) — an automatic
+  „export on request" is a later option (the app watching a request file, or a headless render).
+- The reply mail is drafted with the Gmail connector; the MCP only supplies the facts.
+
+### Stage 5 — playbook and polish
+See §4; ready-made prompts („wycena z briefu", „analiza marketingu kwartału"); remote transport if wanted.
+
+## 4. The pricing playbook (compact memory)
+
+Two layers, both small and both visible to M.J.:
+
+1. **Derived cards — computed, never stored.** `quote_similar` and a per-client / per-job-type summary
+   (count, typical PDF total and range, typical day rates and margin, won / lost) are calculated from the
+   data on every call. They cannot go stale and follow rule §3.4-1 „facts stored, stats derived".
+2. **Written rules — stored, edited by M.J. and the agent.** `playbook.json`: short notes with a scope
+   (`client`, `jobType` or `general`), text, date, and the projects they came from („Klient X zawsze
+   dostaje montaż w cenie", „reportaż 1 dzień: 4–5 tys."). The agent proposes a new rule after a quote is
+   accepted, changed by M.J. or lost; M.J. confirms. Rules are soft-deleted, never silently rewritten.
+
+A fresh agent reads the guide, the rules in scope and 3–5 similar cards — a few thousand tokens instead
+of the whole history. Job type needs a field on the project (free text with suggestions) — to decide in
+stage 2.
+
+## 5. Housekeeping found on the way (not blocking)
+
+- Root docs describing the old app (`HANDOFF.md`, `progress.md`, `mid-apr-plan.md`, `context.md`,
+  `PDFgen-plan.md`) mislead a new agent — move to `docs/legacy/`.
+- `package.json` name `my-project`; two lockfiles (npm + pnpm); leftover Rust command `safe_local_action`.
+
+## 6. As built
+
+### Stage 1 (2026-12-11) — read-only server
+
+- `mcp/hub-data.ts` — `loadHub(dir)`: reads the data folder through the app's schemas (deleted and unreadable
+  records skipped, a missing file = empty collection) and assembles what the screens assemble in React:
+  the money loop per project, live fixed costs, the company price list, leads. No write function exists.
+- `mcp/views.ts` — transport-free compact views; every money number comes from `lib/` (money loop,
+  `buildPeriodReport`, `clientListRows`, `summarizeCampaign`). `mcp/GUIDE.md` — the agent guide, sent as the
+  server `instructions` and by `hub_guide`.
+- `mcp/server.mts` — stdio server, ten tools: `hub_guide`, `hub_overview`, `hub_projects`, `hub_project`
+  (`parts`: money / quote / pdf / thread / costs), `hub_report`, `hub_clients`, `hub_marketing`,
+  `hub_calendar`, `hub_price_list`, `hub_rows` (CSV: projects / invoices / leads / fixed_costs / events).
+  The folder is re-read on every call, so answers follow the hub's latest save. `HUB_DIR` overrides the folder.
+- Sizes on a copy of the real data (150 projects, 494 events): overview 2 kB, a year's project list 9 kB,
+  one project with quote and PDF 3 kB, the year report 24 kB (the trailing JSON block of the S5 export is cut
+  unless `withJson`; with it 101 kB), marketing 11 kB.
+- Naming trap handled in the views: the hub's `ProjectMoney.marginPct` is profit AFTER tax / revenue; the
+  server calls it `profitAfterTaxPct`.
+- The report uses the „spread gear purchases" view (the screen's toggle is a UI preference the server cannot see);
+  the report text says which view it is.
+- Tests: `mcp/views.test.ts` (fixture folder in tmp; one test proves the folder is byte-identical after every
+  view). `npm test` now runs `lib/*.test.ts mcp/*.test.ts`.
+- Not verified in a real client yet: the server was driven with the SDK's own stdio client, not from Claude.
+
+**Connecting.** Claude Code in this repo picks the server up from `.mcp.json` (asks once for approval).
+Claude desktop chat: Settings → Developer → Edit Config, add under `mcpServers` (absolute paths — the chat
+app does not start in the repo and may not see the shell's `node`):
+
+```json
+"nonoise-hub": {
+  "command": "/absolute/path/to/node",
+  "args": ["--disable-warning=MODULE_TYPELESS_PACKAGE_JSON", "--import", "./scripts/register-ts.mjs", "mcp/server.mts"],
+  "cwd": "/Users/michal/Documents/VibeCoding/QuoteGen"
+}
+```
+
+If the chat app ignores `cwd`, use absolute paths for both files in `args`.

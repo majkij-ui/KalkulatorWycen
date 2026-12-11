@@ -199,6 +199,13 @@ No AI inside the app; Claude works in the chat and writes the same files.
 - Never hand-edit the JSON; never write the data folder from a feature session — the main session
   releases (`.claude/skills/wydanie`).
 
+## How agents read data (MCP)
+
+`npm run mcp` starts a read-only MCP server (`mcp/server.mts`, plan `docs/PLAN-MCP.md`): `mcp/hub-data.ts`
+loads the data folder through the same schemas, `mcp/views.ts` returns compact views built from `lib/`
+calculations. A new screen-level number an agent should see = a view there, never a second calculation.
+Writes through MCP are stage 3 of the plan; until then the lanes above are the only way to write.
+
 ## What only the desktop app can prove
 
 Browser preview cannot exercise Tauri fs/dialog/window paths: start-up backups being written and pruned
