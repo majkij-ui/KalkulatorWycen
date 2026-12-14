@@ -275,6 +275,15 @@ one moved to the session scratchpad). Waiting for M.J.: restart Claude to load t
 invoice, 1/12/2026, waiting to be added); a project changed by the agent refreshing in the open hub on
 window focus; `agent-journal.json` and `backups/mcp-*.json` appearing after the first write.
 
+**Merged 2026-12-14, MCP purchases and bank (server only, no app build):** `claude/mcp-ai-agents-integration-4c18d2`
+(`ksef_purchases` / `ksef_purchase_decide`, `bank_import` / `bank_review` / `bank_apply`; hard delete with
+full undo for `ksef-decisions.json` and `client-details.json`, which also fixes undo of `ksef_apply … assign`;
+server 0.5.0, 29 tools). Only `mcp/` and docs changed, so the installed app stays as it is. No conflicts.
+1234 tests, `tsc` clean. The merged server started as Claude starts it and read the real data: 61 purchase
+invoices, 77 lines to decide (24 349 zł „Do decyzji"), statement covered to 2026-11-13, 19 invoices paid,
+nothing to save; checksums of all 22 data files unchanged. Waiting for M.J.: restart Claude; a real mBank
+CSV through `bank_import` (only a synthetic file was tested); first purchase decisions from a conversation.
+
 ## 4a. Quote as a project document (Q1) and quote variants (Q2) *(decided with M.J. 2026-10-16)*
 
 **Why:** the hub still carries the original QuoteGen design: ONE global calculator that a project is
