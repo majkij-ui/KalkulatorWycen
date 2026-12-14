@@ -279,3 +279,46 @@ Verified: 1234 tests. On a copy of the real data through the server: three purch
 totals. A bank payment removed from the copy was proposed, saved (year report back to the original),
 refused the second time and undone. `bank_import` was tested on a synthetic mBank file only.
 Open: decisions and the bank copy show in the hub after re-entering the screen (no focus reload there).
+
+### Stage 3b (2026-12-14) — the remaining tabs, quote updates, journal in the hub
+
+Server 0.6.0, 39 tools (tool list ≈ 61 kB, up from 42 kB). New files: `mcp/tab-tools.ts`,
+`mcp/realization-tools.ts`; `planQuoteUpdate` in `mcp/quote-tools.ts`.
+
+- **Fixed costs** (`cost_save`): `createFixedCost` / `categoryFields` as the form; a month range writes
+  one record per month. `subscription` writes a correction (`subscriptionCorrection`) or changes the one
+  that month already has; `campaign` keeps one spend row per campaign and month. A manual cost that
+  looks like a subscription charge of that month is refused (subscription name in the label, ZUS next to
+  a ZUS subscription, or same category with an amount within 15 % of the charge); same category alone
+  is only a hint. This is the ZUS doubling of 2026-11-14 turned into a rule.
+- **Subscriptions** (`subscription_save`): a new price needs `priceFrom` — `now` writes
+  `pastChargesToKeep` so past months keep the old price, `all` rewrites them. Soft delete with a warning.
+- **Campaigns** (`campaign_save`): budget steps from a day; hard delete only with no leads and no spend
+  rows (the hub removes campaigns for real — `campaigns.json` and `equipment.json` joined `HARD_DELETE`).
+- **Clients** (`client_save`): `client-details.json` (id `Nip:<nip>`, one NIP = one display name) and
+  group membership through `addGroupMembers` / `removeGroupMember`. No rename or merge.
+- **Gear** (`hub_gear`, `gear_save`): catalogue items, `newItemFromLine` / `linkLine` / `unlinkLine` for
+  KSeF purchase lines, `adoptPrice` only when `invoicesCoverItem`, sale needs day and price.
+- **Realizacja** (`hub_realization`, `realization_save`): the same patches as the screen (`editPatch`,
+  `makeCost`, `softDeleteCost`, `costRowPersonPatch`, `rebalanceRental`). In draft mode the first change
+  runs `startFromQuote` (all plan rows saved, `costsFromQuoteAt`, days saved). Refused for a lost project
+  and for a „Wycena” project whose Realizacja is still the draft.
+- **Quote update** (`quote_update`): replaces the chosen quote (`planProjectSave`) or one variant, or
+  adds a variant; status `quote` only. An edited `pdfDraft` needs `pdf: keep | reset`.
+- **Undo of an added record in a hard-delete file** now keeps what was added in the journal and refuses
+  when the record was changed afterwards (it used to remove it with the later edits).
+- **Hub**: `lib/agent-journal.ts` (pure reader) and Skrzynka → „Zapisy agenta” (read-only list with an
+  area filter and the entry number to give the agent for undo); `AgentMark` on events (calendar day,
+  project thread) and fixed-cost rows; `useReloadOnReturn` for fixed costs, subscriptions, the gear
+  catalogue and both KSeF screens.
+
+Verified: 1246 tests. On a copy of the real data through the server, 21 writes across all new tools;
+after each group the 2026 year report moved by exactly the written amounts (e.g. ZUS correction
++83 zł, three months of insurance +150 zł, campaign spend +1 800 zł, Realizacja costs −4 080 zł when a
+draft became real rows), and undoing all 21 entries returned the report to the byte.
+Not verified: the hub screens in the running app (journal panel, marks, reload on focus) — web build
+passes, the desktop click-through is M.J.'s.
+Deviation from the plan: undo stays with the agent (`agent_undo`); the hub shows the journal but does
+not undo, because the conflict checks live in the server. Not covered by any tool: crew roles, gear
+kits, call sheets, company settings, client rename / merge, PDF texts (stage 4).
+
