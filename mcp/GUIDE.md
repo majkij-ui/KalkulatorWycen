@@ -2,10 +2,12 @@
 
 Hub to aplikacja desktopowa M.J. (NonoiseMedia, produkcja wideo): wyceny, projekty, kalendarz,
 klienci, ekipa, sprzęt, marketing i finanse firmy. Ten serwer daje dostęp do tych samych danych i
-tych samych obliczeń, z których korzysta aplikacja. Narzędzia `hub_*` tylko czytają. Zapisują: `quote_save`, `project_add`, `project_update`, `event_add`,
-`event_update`, `event_delete`, `crew_save`, `ksef_apply`, `ksef_purchase_decide`, `bank_import`, `bank_apply`
+tych samych obliczeń, z których korzysta aplikacja. Narzędzia `hub_*` tylko czytają. Zapisują: `quote_save`, `quote_update`, `project_add`, `project_update`,
+`event_add`, `event_update`, `event_delete`, `crew_save`, `realization_save`, `cost_save`, `subscription_save`,
+`campaign_save`, `client_save`, `gear_save`, `ksef_apply`, `ksef_purchase_decide`, `bank_import`, `bank_apply`
 i `agent_undo` (`ksef_sync` odświeża tylko kopię faktur). Każdy zapis ma kopię zapasową i wpis w
-dzienniku agenta (`agent_journal`), z którego da się go cofnąć.
+dzienniku agenta (`agent_journal`), z którego da się go cofnąć; M.J. widzi ten dziennik w hubie
+(Skrzynka → „Zapisy agenta").
 
 ## Jak się poruszać
 
@@ -53,9 +55,50 @@ się jeszcze zmienić przez MCP — poprawki M.J. robi w hubie albo zapisujesz n
   Stałego klienta pisz dokładnie tak, jak w `hub_clients`, inaczej powstanie drugi.
 - **Po zapisie** powiedz krótko, co zapisałeś (z `records`) i przekaż `hints`. Pomyłka: `agent_undo`
   z `journalId`. Usuwanie (`event_delete`) tylko na wyraźną prośbę.
-- Czego jeszcze NIE zapiszesz przez MCP: koszty stałe i subskrypcje, kampanie, sprzęt, koszty
-  Realizacji, przypisanie wiersza faktury do sprzętu, zmiany w zapisanej wycenie i PDF. Powiedz to wprost,
-  zamiast szukać obejścia.
+- Czego NIE zapiszesz przez MCP: role ekipy, zestawy sprzętu, call sheety, ustawienia firmy, scalanie
+  i zmiana nazw klientów, teksty PDF. Powiedz to wprost, zamiast szukać obejścia.
+
+## Poprawianie zapisanej wyceny
+
+- `quote_update` zastępuje treść wyceny nowym briefem (cały brief, nie różnica) — tylko dopóki projekt
+  ma status „Wycena". Przyjętą wycenę zmienia M.J. w hubie.
+- `addVariant` dokłada wariant (np. „Tańsza"), `variant` wskazuje, który zastąpić; bez niego — wybrany.
+- Gdy PDF był już edytowany ręcznie, narzędzie odmówi i poprosi o decyzję M.J.: `pdf: "keep"` (PDF i cena
+  dla klienta zostają, hub pokaże różnicę) albo `pdf: "reset"` (PDF od nowa, ręczne opisy przepadają).
+
+## Realizacja (koszty projektu)
+
+1. `hub_realization` — dni, wiersze kosztów z `row`, sumy i podstawa kosztów w Finansach.
+2. `realization_save` — zmiana wiersza przez `row`, nowy wiersz bez `row`, `delete: true` usuwa.
+   `counted: false` = „tego nie było" (wiersz zostaje, nie liczy się); `ownWork: true` = praca M.J.
+- Tryb `draft` = widać plan z wyceny, nic nie jest zapisane. Pierwsza zmiana zapisuje CAŁY plan jako
+  wiersze i odcina Realizację od późniejszych zmian wyceny — uprzedź o tym M.J.
+- Projekt „Wycena" ze szkicem i projekt nieprzyjęty: odmowa. Najpierw przyjęcie zlecenia.
+- Osoba z Ekipy (`person`) bierze stawkę z bazy; wynajem (`rentalItem`) trafia do słownika wypożyczanego sprzętu.
+- Finanse liczą koszty z Realizacji, gdy projekt jest zakończony albo wpisy dogoniły plan (`totals.finance.costsBasis`).
+
+## Koszty firmy, subskrypcje, kampanie
+
+- `hub_subscriptions` przed każdym kosztem stałym: subskrypcja sama liczy swoją ratę co miesiąc.
+- `cost_save`: zwykły koszt (`month`, `category`, `label`, `amount`; `monthTo` = ten sam koszt w kolejnych
+  miesiącach). Rata subskrypcji w innej kwocie w danym miesiącu = `subscription` (poprawka raty, nie drugi
+  koszt). Wydatek kampanii z panelu = `campaign` (jedna pozycja na kampanię i miesiąc; druga ją zmienia).
+- Koszt, który wygląda na ratę istniejącej subskrypcji (nazwa w opisie, ZUS, ta sama kategoria i podobna
+  kwota), jest odrzucany: to byłby ten sam wydatek policzony dwa razy. `allowDouble` tylko gdy M.J.
+  potwierdzi, że to osobny wydatek.
+- `subscription_save`: nowa cena wymaga decyzji M.J. — `priceFrom: "now"` (minione miesiące po starej
+  cenie) albo `"all"` (poprawka pomyłki, wszystkie miesiące). Koniec subskrypcji = `endDate`, nie usunięcie.
+- `campaign_save`: nowy budżet dzienny obowiązuje od `budgetFrom` (domyślnie dziś); kampanię kończy
+  `endDate`. Kampanii z leadami albo wydatkami nie da się usunąć.
+
+## Klienci i sprzęt
+
+- `client_save`: NIP i nazwa z faktury (`nip`, `legalName`) oraz grupa klientów (`group` dołącza albo
+  zakłada, `leaveGroup` wypisuje). Klient musi już istnieć w projektach. Jeden NIP = jedna nazwa.
+- `hub_gear` → `gear_save`: nowa pozycja (`name` albo `fromInvoice` = wiersz faktury z `ksef_purchases`),
+  zmiana ceny, sztuk, stawki, wycofanie (`retiredAt`), sprzedaż (`soldDate` + `soldPrice`).
+  `fromInvoice` przy istniejącej pozycji przypina fakturę; `adoptPrice` przejmuje cenę tylko wtedy, gdy
+  faktury pokrywają wszystkie sztuki. Zmiana ceny lub daty zakupu przelicza koszt sprzętu w Finansach.
 
 ## Faktury z KSeF
 

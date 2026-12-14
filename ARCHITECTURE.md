@@ -212,7 +212,11 @@ that `agent_undo` can revert. It writes `projects.json`, `events.json`, `crew.js
 files are removed for real, as the hub does, and kept whole in the journal); records it adds
 are marked (`source.type: 'mcp'` / `agentSource`) and every record it changes gets `agentRev`. The hub
 adopts new and agent-changed projects on window focus (`lib/project-adopt.ts`); events and crew reload
-on focus anyway. Other collections are still written only through the lanes above.
+on focus anyway. Fixed costs, subscriptions, campaigns, client groups, gear and Realizacja rows are
+written by `mcp/tab-tools.ts` and `mcp/realization-tools.ts` with the same `lib/` helpers as the forms;
+`campaigns.json` and `equipment.json` are hard-delete files too. The hub shows the journal read-only
+(`lib/agent-journal.ts`, Skrzynka → „Zapisy agenta”), marks agent-added records (`AgentMark`) and
+re-reads those collections on window focus (`lib/use-reload-on-return.ts`).
 
 ## What only the desktop app can prove
 

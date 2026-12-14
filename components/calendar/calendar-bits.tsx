@@ -7,6 +7,8 @@
  */
 
 import type { CSSProperties } from 'react'
+import { Sparkles } from 'lucide-react'
+import { addedByAgent } from '@/lib/agent-journal'
 import { NEUTRAL_TILE, groupChip, projectColorFor, projectTile, type TileColors } from '@/lib/calendar-palette'
 import { eventKind } from '@/lib/event-kinds'
 import type { Project } from '@/lib/project-types'
@@ -61,4 +63,14 @@ export function KindChip({ kind }: { kind: string }) {
 
 export function ProjectSwatch({ project }: { project?: Project }) {
   return <span className="size-2.5 shrink-0 rounded-[3px]" style={{ background: tileFor(project).edge }} aria-hidden />
+}
+
+/** Dyskretny znaczek „dopisał agent AI" (serwer MCP) — szczegóły w Skrzynka → Zapisy agenta. */
+export function AgentMark({ record }: { record: unknown }) {
+  if (!addedByAgent(record)) return null
+  return (
+    <span className="inline-flex shrink-0" title="Dodane przez agenta AI (Skrzynka → Zapisy agenta)">
+      <Sparkles className="size-3 text-zinc-500" aria-label="dodane przez agenta AI" />
+    </span>
+  )
 }

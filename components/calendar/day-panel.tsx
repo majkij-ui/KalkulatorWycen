@@ -4,7 +4,7 @@ import { Plus, Waypoints } from 'lucide-react'
 import type { CalendarEntry } from '@/lib/calendar-entries'
 import { eventKind } from '@/lib/event-kinds'
 import type { Project } from '@/lib/project-types'
-import { KindChip, ProjectSwatch, archivo, formatDay, mono, timeOf } from './calendar-bits'
+import { AgentMark, KindChip, ProjectSwatch, archivo, formatDay, mono, timeOf } from './calendar-bits'
 
 /** Panel wybranego dnia: lista wpisów + „Dodaj". */
 export function DayPanel({
@@ -58,6 +58,7 @@ export function DayPanel({
                     <span className="truncate text-sm text-zinc-100">
                       {entry.title || eventKind(entry.kind).label}
                     </span>
+                    <AgentMark record={entry} />
                   </span>
                   <span className="mt-1 flex items-center gap-2 pl-0.5 text-xs text-zinc-500">
                     <ProjectSwatch project={project} />

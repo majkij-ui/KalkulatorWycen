@@ -8,7 +8,8 @@
  * usuwanie jest miękkie (`deletedAt`), a „Cofnij" przywraca po znaczniku.
  */
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
+import { useReloadOnReturn } from '@/lib/use-reload-on-return'
 import {
   addFixedCosts,
   createFixedCost,
@@ -31,18 +32,11 @@ export function useFixedCosts() {
   const [all, setAll] = useState<FixedCost[]>([])
   const [isLoading, setIsLoading] = useState(true)
 
-  useEffect(() => {
-    let cancelled = false
-    ;(async () => {
-      const loaded = await listFixedCosts()
-      if (cancelled) return
-      setAll(loaded)
-      setIsLoading(false)
-    })()
-    return () => {
-      cancelled = true
-    }
+  const reload = useCallback(async () => {
+    setAll(await listFixedCosts())
+    setIsLoading(false)
   }, [])
+  useReloadOnReturn(reload)
 
   const costs = useMemo(() => all.filter(isLiveFixedCost), [all])
 

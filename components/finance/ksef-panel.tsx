@@ -697,6 +697,16 @@ export function KsefPanel({
 
   useEffect(() => {
     void load()
+    // Agent (serwer MCP) zapisuje decyzje, dane klientów i wyciąg poza aplikacją — po powrocie do okna czytamy je od nowa, po cichu.
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void load(true)
+    }
+    window.addEventListener('focus', onVisible)
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      window.removeEventListener('focus', onVisible)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
   }, [load])
 
   const syncFromKsef = async () => {

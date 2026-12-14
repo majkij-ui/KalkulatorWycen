@@ -66,7 +66,7 @@ const inRange = (from: string, to: string) => (day: string) => !!day && day >= f
 
 // ── Zakupy ───────────────────────────────────────────────────────────────────
 
-function purchaseEntries(hub: HubData, extra: KsefDecision[] = []): PurchaseEntry[] {
+export function purchaseEntries(hub: HubData, extra: KsefDecision[] = []): PurchaseEntry[] {
   const cache = readSalesCache(hub.dir, KSEF_PURCHASES_FILE)
   if (!cache) throw new Error('w hubie nie ma jeszcze kopii faktur zakupu z KSeF — uruchom ksef_sync')
   return purchaseBook({ invoices: cache.invoices, decisions: decisionsWith(hub.dir, extra), items: hub.equipment })
@@ -153,7 +153,7 @@ export interface PurchaseDecisionInput {
   clear?: boolean
 }
 
-function findPurchase(entries: PurchaseEntry[], query: string): PurchaseEntry {
+export function findPurchase(entries: PurchaseEntry[], query: string): PurchaseEntry {
   const exact = entries.filter((entry) => entry.invoice.ksefNumber === query)
   const hits = exact.length ? exact : entries.filter((entry) => entry.invoice.invoiceNumber === query)
   if (hits.length === 1) return hits[0]

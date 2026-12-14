@@ -23,11 +23,15 @@ import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import type { z } from 'zod'
 import { clientDetailsSchema } from '../lib/client-details'
+import { clientGroupSchema } from '../lib/client-groups'
 import { clientKey } from '../lib/clients'
 import { crewMemberSchema } from '../lib/crew-types'
 import { eventSchema } from '../lib/event-types'
 import { ksefDecisionSchema } from '../lib/ksef-reconcile'
-import { projectSchema, type Project } from '../lib/project-types'
+import { campaignSchema } from '../lib/marketing-types'
+import { equipmentItemSchema, fixedCostSchema, projectSchema, type Project } from '../lib/project-types'
+import { rentalItemSchema } from '../lib/rental-types'
+import { subscriptionSchema } from '../lib/subscription-types'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnySchema = z.ZodType<any, z.ZodTypeDef, any>
@@ -40,6 +44,13 @@ export const WRITABLE: Record<string, AnySchema> = {
   // Zapis z KSeF (`ksef-tools.ts`): dane klienta z faktury i decyzje przypisania.
   'client-details.json': clientDetailsSchema,
   'ksef-decisions.json': ksefDecisionSchema,
+  // Pozostałe zakładki (`tab-tools.ts`): Finanse, Marketing, Klienci, Sprzęt.
+  'finances.json': fixedCostSchema,
+  'subscriptions.json': subscriptionSchema,
+  'campaigns.json': campaignSchema,
+  'client-groups.json': clientGroupSchema,
+  'equipment.json': equipmentItemSchema,
+  'rental-items.json': rentalItemSchema,
 }
 
 /**
@@ -47,7 +58,7 @@ export const WRITABLE: Record<string, AnySchema> = {
  * `deletedAt` dalej by obowiązywała. Tu cofnięcie dodania = usunięcie rekordu, a
  * usunięty rekord zostaje w całości w dzienniku i cofnięcie go przywraca.
  */
-export const HARD_DELETE = new Set(['client-details.json', 'ksef-decisions.json'])
+export const HARD_DELETE = new Set(['client-details.json', 'ksef-decisions.json', 'campaigns.json', 'equipment.json'])
 
 export const JOURNAL_FILE = 'agent-journal.json'
 const BACKUP_PREFIX = 'mcp-'
@@ -179,7 +190,8 @@ function applyToItems(file: string, items: Item[], changes: Change[], nowIso: st
       if (next.some((item) => item?.id === change.item.id)) throw new Error(`${file}: rekord ${change.item.id} już istnieje`)
       strictRecord(file, change.item)
       next.push(change.item)
-      journal.push({ file, id: change.item.id, op: 'add', label: change.label })
+      // Plik z twardym usuwaniem: cofnięcie usuwa rekord naprawdę, więc pamiętamy, co dodano, żeby nie skasować późniejszych zmian.
+      journal.push({ file, id: change.item.id, op: 'add', label: change.label, ...(HARD_DELETE.has(file) ? { after: change.item } : {}) })
       continue
     }
     const index = next.findIndex((item) => item?.id === change.id)
@@ -331,6 +343,13 @@ export function undoEntry(dir: string, entryId: string, meta: { note?: string; n
     }
     if (change.op === 'add') {
       if (HARD_DELETE.has(change.file)) {
+        const added = change.after
+        const skip = new Set(['updatedAt', 'agentRev'])
+        const moved = added ? [...new Set([...Object.keys(added), ...Object.keys(current)])].filter((key) => !skip.has(key) && !isDeepStrictEqual(current[key], added[key])) : []
+        if (moved.length) {
+          conflicts.push(`${change.label}: rekord zmieniony później (${moved.join(', ')}) — usuń go w hubie, jeśli ma zniknąć`)
+          continue
+        }
         changes.push({ op: 'remove', file: change.file, id: change.id, label: `cofnięcie: ${change.label}` })
         continue
       }

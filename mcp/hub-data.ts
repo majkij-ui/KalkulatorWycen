@@ -14,6 +14,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { z } from 'zod'
+import { clientDetailsSchema, type ClientDetails } from '../lib/client-details'
 import { clientGroupSchema, type ClientGroup } from '../lib/client-groups'
 import { companySchema, pickCompany, type CompanySettings } from '../lib/company-settings-core'
 import { crewMemberSchema, crewRoleSchema, resolveCrewRoles, type CrewMember, type CrewRole } from '../lib/crew-types'
@@ -36,6 +37,7 @@ import {
   type GearKit,
   type Project,
 } from '../lib/project-types'
+import { rentalItemSchema, type RentalItem } from '../lib/rental-types'
 import { subscriptionSchema, type Subscription } from '../lib/subscription-types'
 
 export const HUB_DIR = join(homedir(), 'Library', 'Application Support', 'com.michal.nonoisehub')
@@ -62,6 +64,10 @@ export interface HubData {
   /** Role z bazy razem z wbudowanymi (`resolveCrewRoles`), także wycofane. */
   crewRoles: CrewRole[]
   groups: ClientGroup[]
+  /** Nazwa z faktury i NIP klientów. */
+  clientDetails: ClientDetails[]
+  /** Słownik wynajmowanego sprzętu, razem z usuniętymi. */
+  rentalItems: RentalItem[]
   company: CompanySettings | null
   /** Domyślny cennik nowych wycen („Zapisz stawki jako domyślne" albo fabryczny). */
   pricing: PricingConfigShape
@@ -129,6 +135,8 @@ export function loadHub(dir: string = HUB_DIR, now: Date = new Date()): HubData 
     // Jak w aplikacji: role z pliku + wbudowane (ReżOp, Gafer…) ze stawkami z cennika.
     crewRoles: resolveCrewRoles(readCollection(dir, 'crew-roles.json', crewRoleSchema), pricing),
     groups: readCollection(dir, 'client-groups.json', clientGroupSchema),
+    clientDetails: readCollection(dir, 'client-details.json', clientDetailsSchema),
+    rentalItems: readCollection(dir, 'rental-items.json', rentalItemSchema),
     company,
     pricing,
     taxRatePercent,
