@@ -24,18 +24,20 @@ import { z } from 'zod'
 import { CLIENT_SORTS } from '../lib/client-stats'
 import { PROJECT_STATUSES } from '../lib/project-types'
 import { HUB_DIR, loadHub, type HubData } from './hub-data'
-import { addProject, applyChanges, hasProject, readJournal, undoEntry } from './hub-write'
+import { addProject, applyChanges, hasProject, readJournal, undoEntry, WRITABLE } from './hub-write'
 import { quoteBriefShape } from './quote-brief'
 import * as ksef from './ksef-tools'
 import * as money from './money-in-out-tools'
 import * as quotes from './quote-tools'
+import * as realization from './realization-tools'
+import * as tabs from './tab-tools'
 import * as views from './views'
 import * as writes from './write-tools'
 
 const dir = process.env.HUB_DIR || HUB_DIR
 const guide = readFileSync(new URL('./GUIDE.md', import.meta.url), 'utf8')
 
-const server = new McpServer({ name: 'nonoise-hub', version: '0.5.0' }, { instructions: guide })
+const server = new McpServer({ name: 'nonoise-hub', version: '0.6.0' }, { instructions: guide })
 
 const periodShape = {
   kind: z.enum(['year', 'half', 'quarter', 'month']).optional().describe('Rodzaj okresu; domyślnie rok.'),
@@ -373,7 +375,7 @@ server.registerTool(
     inputSchema: {
       limit: z.number().int().optional().describe('Domyślnie 20.'),
       since: dateField.optional().describe('Tylko wpisy od tego dnia.'),
-      file: z.enum(['projects.json', 'events.json', 'crew.json', 'client-details.json', 'ksef-decisions.json']).optional(),
+      file: z.string().optional().describe(`Tylko zapisy w tym pliku: ${Object.keys(WRITABLE).join(', ')}.`),
       includeUndone: z.boolean().optional().describe('false = bez cofniętych wpisów i samych cofnięć.'),
     },
     annotations: readOnly,
@@ -393,6 +395,238 @@ server.registerTool(
       const written = undoEntry(dir, journalId, { note })
       return views.compact({ undone: journalId, journalId: written.journalId, records: written.changes.map((c) => c.label), whereToLook: SEE })
     })
+)
+
+// ── Pozostałe zakładki (etap 3b) ─────────────────────────────────────────────
+
+const monthField = z.string().regex(/^\d{4}-\d{2}$/)
+const dayOrEmpty = z.string().regex(/^(\d{4}-\d{2}-\d{2})?$/)
+const money0 = z.number().finite().nonnegative()
+
+server.registerTool(
+  'quote_update',
+  {
+    description: 'ZMIENIA zapisaną wycenę projektu o statusie „Wycena”: zastępuje wybrany (albo wskazany) wariant nową wyceną z pełnego briefu, albo dopisuje ją jako nowy wariant (addVariant). Brief podaj w całości — to nowa treść, nie łatka. Gdy PDF był już edytowany, wymaga decyzji użytkownika (pdf: keep | reset). Najpierw pokaż użytkownikowi różnicę (quote_preview).',
+    inputSchema: {
+      project: z.string().describe('Projekt: id albo nazwa.'),
+      variant: z.string().max(30).optional().describe('Wariant do zastąpienia (nazwa); domyślnie wybrany.'),
+      addVariant: z.string().max(30).optional().describe('Zamiast zastępować: nazwa NOWEGO wariantu.'),
+      brief,
+      pdf: z.enum(['keep', 'reset']).optional().describe('Tylko gdy PDF był edytowany: keep = PDF i cena dla klienta zostają, reset = PDF od nowa z kalkulatora.'),
+      note: noteField,
+    },
+    annotations: writing,
+  },
+  async ({ note, ...input }) =>
+    answer((hub) => {
+      const now = new Date()
+      const planned = quotes.planQuoteUpdate(hub, writes.findProject(hub, input.project), input, now)
+      const written = applyChanges(dir, [planned.change], { tool: 'quote_update', note, now })
+      return views.compact({
+        saved: true,
+        journalId: written.journalId,
+        projectId: planned.projectId,
+        variant: planned.variant,
+        before: planned.before,
+        after: { totalNetto: planned.after.totalNetto, plan: planned.after.plan },
+        notes: planned.notes,
+        whereToLook: SEE,
+      })
+    })
+)
+
+server.registerTool(
+  'hub_realization',
+  {
+    description: 'Realizacja projektu: dni i wiersze kosztów rzeczywistych w układzie zakładki (ekipa, wynajem, dojazd…), z id wierszy do zmiany. Mówi też, czy Realizacja jest jeszcze szkicem z wyceny, czy zapisana.',
+    inputSchema: { project: z.string().describe('Projekt: id albo nazwa.') },
+    annotations: readOnly,
+  },
+  async ({ project }) => answer((hub) => views.compact(realization.realizationView(hub, project)))
+)
+
+server.registerTool(
+  'realization_save',
+  {
+    description: 'ZAPISUJE zmiany kosztów Realizacji projektu (status W realizacji / Zakończony): zmiana wiersza (row), nowy wiersz (bez row), usunięcie (delete). Pierwsza zmiana w szkicu zapisuje cały plan z wyceny jako wiersze — od tej chwili Finanse liczą koszty z Realizacji. Kwoty netto w zł.',
+    inputSchema: {
+      project: z.string(),
+      changes: z
+        .array(
+          z
+            .object({
+              row: z.string().optional().describe('Wiersz z hub_realization (także draft:…). Pominięty = nowy wiersz.'),
+              delete: z.boolean().optional(),
+              category: z.string().optional().describe('ekipa, wynajem, dojazd, catering, nocleg, sprzet, preprodukcja, postprodukcja, inne.'),
+              label: z.string().max(200).optional(),
+              amount: money0.optional().describe('Kwota wiersza jedną liczbą.'),
+              unitCost: money0.optional(),
+              quantity: money0.optional(),
+              person: z.string().max(120).optional().describe('Osoba z Ekipy (stawka i rola z bazy) albo dowolny tekst.'),
+              role: z.string().max(120).optional(),
+              day: z.string().optional().describe('Dzień: id albo data YYYY-MM-DD; pusty tekst = koszt całego projektu.'),
+              counted: z.boolean().optional().describe('false = „tego nie było”.'),
+              ownWork: z.boolean().optional().describe('true = moja praca (nie koszt).'),
+              vendor: z.string().max(120).optional(),
+              rentalDays: z.number().finite().positive().optional(),
+              rentalItem: z.string().max(120).optional().describe('Wynajmowana pozycja (słownik; nieznana zostanie dopisana).'),
+            })
+            .strict()
+        )
+        .min(1)
+        .max(40),
+      note: noteField,
+    },
+    annotations: writing,
+  },
+  async ({ note, project, changes }) => commit('realization_save', note, (hub, meta) => realization.planRealization(hub, project, changes, meta))
+)
+
+server.registerTool(
+  'hub_subscriptions',
+  {
+    description: 'Subskrypcje i stałe opłaty (Finanse): rata w zł, cykl, daty i ręczne poprawki miesięcy. Ręczne koszty stałe są w hub_rows (zestaw fixed_costs).',
+    inputSchema: {},
+    annotations: readOnly,
+  },
+  async () => answer((hub) => views.compact(tabs.subscriptionsView(hub)))
+)
+
+server.registerTool(
+  'cost_save',
+  {
+    description: 'ZAPISUJE koszty stałe firmy (Finanse): nową pozycję za miesiąc albo zakres miesięcy, zmianę lub usunięcie istniejącej (id z hub_rows). Z polem subscription pozycja jest poprawką raty subskrypcji za ten miesiąc; z polem campaign — wydatkiem kampanii z panelu (z kliknięciami i wyświetleniami). Odmawia, gdy miesiąc policzyłby ten sam koszt drugi raz.',
+    inputSchema: {
+      costs: z
+        .array(
+          z
+            .object({
+              id: z.string().optional().describe('Istniejąca pozycja — zmiana albo usunięcie.'),
+              delete: z.boolean().optional(),
+              month: monthField.optional(),
+              monthTo: monthField.optional().describe('Ostatni miesiąc zakresu (ta sama pozycja co miesiąc).'),
+              category: z.string().optional().describe('zus, marketing, software, bank, office, telecom, insurance, gear, other.'),
+              amount: z.number().finite().optional().describe('Kwota za miesiąc, zł netto.'),
+              label: z.string().max(200).optional(),
+              paidFrom: z.string().max(60).optional().describe('Rachunek spoza wczytanych wyciągów, np. „ERSTE”.'),
+              subscription: z.string().optional().describe('Subskrypcja (id albo nazwa): poprawka jej raty; 0 = miesiąc pominięty.'),
+              campaign: z.string().optional().describe('Kampania (id albo nazwa): wydatek z panelu za miesiąc.'),
+              clicks: money0.optional(),
+              impressions: money0.optional(),
+              allowDouble: z.boolean().optional(),
+            })
+            .strict()
+        )
+        .min(1)
+        .max(40),
+      note: noteField,
+    },
+    annotations: writing,
+  },
+  async ({ note, costs }) => commit('cost_save', note, (hub, meta) => tabs.planFixedCosts(hub, costs, meta))
+)
+
+server.registerTool(
+  'subscription_save',
+  {
+    description: 'ZAPISUJE subskrypcję / stałą opłatę: nową (name, amount, startDate) albo zmianę istniejącej (subscription). Nowa cena wymaga decyzji użytkownika (priceFrom: now | all). Koniec opłaty to endDate, nie usunięcie.',
+    inputSchema: {
+      subscription: z.string().optional().describe('Istniejąca: id albo nazwa. Pominięte = nowa.'),
+      delete: z.boolean().optional(),
+      name: z.string().max(120).optional(),
+      category: z.string().optional().describe('software, bank, office, telecom, insurance, zus, marketing, gear, other.'),
+      amount: money0.optional().describe('Kwota jednej raty w walucie.'),
+      currency: z.enum(['PLN', 'EUR', 'USD']).optional(),
+      rate: z.number().finite().positive().optional().describe('Kurs: zł za 1 EUR / USD.'),
+      cadence: z.enum(['monthly', 'yearly', 'custom']).optional(),
+      everyMonths: z.number().int().min(1).max(120).optional(),
+      startDate: dateField.optional().describe('Dzień pierwszej raty.'),
+      endDate: dayOrEmpty.optional().describe('Ostatni dzień, w którym rata może wpaść; pusty tekst = znów trwa.'),
+      notes: z.string().max(2000).optional(),
+      priceFrom: z.enum(['now', 'all']).optional(),
+      note: noteField,
+    },
+    annotations: writing,
+  },
+  async ({ note, ...input }) => commit('subscription_save', note, (hub, meta) => tabs.planSubscription(hub, input, meta))
+)
+
+server.registerTool(
+  'campaign_save',
+  {
+    description: 'ZAPISUJE kampanię reklamową (Marketing): nową (name, startDate, dailyBudget) albo zmianę istniejącej — daty, nazwa, notatki, nowy budżet dzienny od dnia. Wydatki z panelu zapisuje cost_save (pole campaign), leady przypina event_add / event_update (data.campaignId).',
+    inputSchema: {
+      campaign: z.string().optional().describe('Istniejąca: id albo nazwa. Pominięte = nowa.'),
+      delete: z.boolean().optional().describe('Tylko kampania bez leadów i wydatków.'),
+      name: z.string().max(160).optional(),
+      platform: z.string().max(40).optional().describe('google_ads, meta_ads, inne.'),
+      startDate: dateField.optional(),
+      endDate: dayOrEmpty.optional().describe('Ostatni dzień emisji włącznie; pusty tekst = trwa.'),
+      dailyBudget: money0.optional(),
+      budgetFrom: dateField.optional().describe('Od kiedy nowy budżet; domyślnie dziś.'),
+      notes: z.string().max(4000).optional(),
+      note: noteField,
+    },
+    annotations: writing,
+  },
+  async ({ note, ...input }) => commit('campaign_save', note, (hub, meta) => tabs.planCampaign(hub, input, meta))
+)
+
+server.registerTool(
+  'client_save',
+  {
+    description: 'ZAPISUJE dane klienta: NIP i nazwę z faktury (żeby faktury z KSeF trafiały do właściwego klienta) oraz przynależność do grupy klientów. Klient musi już istnieć (ma projekt); nowy klient powstaje z pierwszym projektem.',
+    inputSchema: {
+      client: z.string().describe('Nazwa wyświetlana klienta (jak w hub_clients).'),
+      nip: z.string().max(20).optional(),
+      legalName: z.string().max(240).optional(),
+      group: z.string().max(120).optional().describe('Grupa: id albo nazwa; nieznana nazwa = nowa grupa.'),
+      leaveGroup: z.boolean().optional(),
+      note: noteField,
+    },
+    annotations: writing,
+  },
+  async ({ note, ...input }) => commit('client_save', note, (hub, meta) => tabs.planClient(hub, input, meta))
+)
+
+const invoiceLine = z.object({ invoice: z.string().describe('Numer KSeF albo numer faktury zakupu.'), line: z.number().int().min(0) }).strict()
+
+server.registerTool(
+  'hub_gear',
+  {
+    description: 'Katalog sprzętu z cenami zakupu, datami, sztukami, przypiętymi fakturami i stanem (wycofany, sprzedany, zaplecze). Do wyceny wystarcza hub_price_list.',
+    inputSchema: { search: z.string().optional().describe('Fragment nazwy albo kategoria.'), includeRetired: z.boolean().optional() },
+    annotations: readOnly,
+  },
+  async (arg) => answer((hub) => views.compact(tabs.gearView(hub, arg)))
+)
+
+server.registerTool(
+  'gear_save',
+  {
+    description: 'ZAPISUJE pozycję katalogu sprzętu: nową (name albo fromInvoice — wiersz faktury zakupu z ksef_purchases) lub zmianę istniejącej (item): cena, sztuki, cena rentalowa, wycofanie, sprzedaż, przypięcie / odpięcie faktury. Ceny netto w zł za sztukę.',
+    inputSchema: {
+      item: z.string().optional().describe('Istniejąca pozycja: id albo nazwa. Pominięte = nowa.'),
+      name: z.string().max(200).optional(),
+      category: z.string().max(40).optional().describe('kamery, obiektywy, stabilizacja, podglad, swiatlo, dzwiek, zasilanie, drony, inne.'),
+      purchasePrice: money0.optional(),
+      rentalDayRate: money0.optional().describe('Średnia cena rentalowa za dzień — podstawa zarobku sprzętu.'),
+      quantity: z.number().int().min(1).optional(),
+      purchaseDate: dayOrEmpty.optional(),
+      notes: z.string().max(2000).optional(),
+      onSet: z.boolean().optional().describe('false = zaplecze i drobiazgi (nie jeździ na plan).'),
+      retiredAt: dayOrEmpty.optional().describe('Wycofany od dnia; pusty tekst = wraca.'),
+      soldDate: dayOrEmpty.optional().describe('Sprzedany (razem z soldPrice); pusty tekst = cofa sprzedaż.'),
+      soldPrice: money0.optional(),
+      fromInvoice: invoiceLine.optional(),
+      adoptPrice: z.boolean().optional().describe('Istniejąca pozycja: cena i data zakupu z przypiętych faktur.'),
+      unlinkInvoice: invoiceLine.optional(),
+      allowSameName: z.boolean().optional(),
+      note: noteField,
+    },
+    annotations: writing,
+  },
+  async ({ note, ...input }) => commit('gear_save', note, (hub, meta) => tabs.planGear(hub, input, meta))
 )
 
 // ── KSeF (faktury sprzedaży) ─────────────────────────────────────────────────

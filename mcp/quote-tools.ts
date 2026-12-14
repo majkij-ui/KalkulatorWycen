@@ -8,13 +8,14 @@
 
 import { clientKey } from '../lib/clients'
 import { groupMemberKeys, groupOfClient } from '../lib/client-groups'
+import { liveCosts } from '../lib/project-costs'
 import { planProjectSave } from '../lib/project-save'
 import { PROJECT_STATUS_LABELS, type Project, type ProjectContact } from '../lib/project-types'
 import { docFromSnapshot, docToSnapshot, type QuoteDoc } from '../lib/quote-documents'
 import { buildQuoteBreakdown, quotePlnPlan } from '../lib/quote-financials'
-import { addVariantPatch, createVariantId } from '../lib/quote-variants'
+import { addVariantPatch, createVariantId, listVariants, variantSnapshotPatch, withMarginLine } from '../lib/quote-variants'
 import type { HubData } from './hub-data'
-import type { AgentSource } from './hub-write'
+import type { AgentSource, Change } from './hub-write'
 import { buildQuoteDoc, type QuoteBrief } from './quote-brief'
 import { compact } from './views'
 
@@ -259,4 +260,101 @@ export function planSave(hub: HubData, input: SaveInput, now: Date = new Date())
   })
 
   return { project, variants: built.map((b, i) => ({ label: labels[i], figures: docFigures(b.doc) })), notes }
+}
+
+// ── Zmiana zapisanej wyceny ──────────────────────────────────────────────────
+
+export interface UpdateInput {
+  /** Projekt: id albo nazwa. */
+  project: string
+  /** Który wariant zastąpić (nazwa, np. „B”); domyślnie wybrany. */
+  variant?: string
+  /** Zamiast zastępować: dopisz tę wycenę jako NOWY wariant o tej nazwie. */
+  addVariant?: string
+  brief: QuoteBrief
+  /**
+   * Gdy PDF wyceny był już edytowany: `keep` = teksty i ceny PDF zostają (cena dla
+   * klienta się nie zmienia, hub pokaże „Ceny w PDF różnią się”), `reset` = PDF
+   * powstaje od nowa z kalkulatora (ręczne opisy przepadają).
+   */
+  pdf?: 'keep' | 'reset'
+}
+
+export interface PlannedUpdate {
+  change: Change
+  projectId: string
+  variant: string
+  before: { totalNetto: number | null; clientPrice: number | null } | null
+  after: ReturnType<typeof docFigures>
+  notes: string[]
+}
+
+/** Nowa treść wyceny istniejącego projektu (status „Wycena”) — czysto, bez zapisu. */
+export function planQuoteUpdate(hub: HubData, project: Project, input: UpdateInput, now: Date = new Date()): PlannedUpdate {
+  if (project.status !== 'quote') {
+    throw new Error(`projekt „${project.name}” ma status „${PROJECT_STATUS_LABELS[project.status]}” — przyjęta wycena ma zamrożoną cenę i plan, z którego liczy się Realizacja; zmienia ją użytkownik w hubie`)
+  }
+  if (input.variant && input.addVariant) throw new Error('podaj variant (zastąp) albo addVariant (dopisz nowy) — nie oba')
+  const variants = listVariants(project)
+  const built = buildQuoteDoc(hub, project.client, project.name, input.brief)
+  const notes = [...built.notes]
+  if (liveCosts(project.costs).length > 0) notes.push('Ten projekt ma już wpisaną Realizację: Finanse liczą koszty z niej, nie z planu wyceny. Hub pokaże w Realizacji baner „Wycena zmieniła się”.')
+
+  if (input.addVariant !== undefined) {
+    const label = input.addVariant.trim()
+    if (!label) throw new Error('addVariant: podaj nazwę nowego wariantu, np. „B” albo „2 dni”')
+    if (variants.some((v) => v.label.toLowerCase() === label.toLowerCase())) throw new Error(`wariant „${label}” już jest — zastąp go polem variant albo wybierz inną nazwę`)
+    if (variants.length >= 4) throw new Error('projekt ma już 4 warianty — usuń zbędny w hubie')
+    const { patch } = addVariantPatch(project, { id: createVariantId(), snapshot: docToSnapshot(built.doc, now), label, now })
+    return {
+      change: { op: 'update', file: 'projects.json', id: project.id, set: patch as Record<string, unknown>, label: `nowy wariant „${label}” wyceny „${project.name}”` },
+      projectId: project.id,
+      variant: label,
+      before: null,
+      after: docFigures(built.doc),
+      notes,
+    }
+  }
+
+  const target = input.variant ? variants.find((v) => v.id === input.variant || v.label.toLowerCase() === input.variant!.trim().toLowerCase()) : variants.find((v) => v.chosen)
+  if (!target) throw new Error(`projekt „${project.name}” nie ma wariantu „${input.variant}” — są: ${variants.map((v) => v.label).join(', ')}`)
+  const old = docFromSnapshot(target.snapshot)
+  const doc: QuoteDoc = { ...built.doc, ...(old?.extra ? { extra: old.extra } : {}) }
+  if (old?.pdfDraft != null) {
+    if (!input.pdf) {
+      throw new Error(
+        `PDF tej wyceny był już edytowany (własne opisy i ceny). Zapytaj użytkownika i podaj pdf: "keep" (PDF zostaje — cena dla klienta się nie zmienia, hub pokaże ostrzeżenie o różnicy cen) albo "reset" (PDF od nowa z kalkulatora, ręczne opisy przepadają). Nic nie zapisano.`
+      )
+    }
+    if (input.pdf === 'keep') {
+      doc.pdfDraft = old.pdfDraft
+      notes.push('PDF zostawiony bez zmian: cena dla klienta to nadal cena z PDF, a nie nowa suma kalkulatora — w hubie zobaczysz ostrzeżenie „Ceny w PDF różnią się”.')
+    } else notes.push('PDF zbudowany od nowa z kalkulatora — wcześniejsze ręczne opisy wierszy przepadły (są w dzienniku agenta, do cofnięcia).')
+  }
+  const snapshot = docToSnapshot(doc, now)
+  const beforeFigures = old ? docFigures(old) : null
+  const before = beforeFigures ? { totalNetto: beforeFigures.totalNetto, clientPrice: beforeFigures.plan.revenue } : null
+  const label = `wycena „${project.name}”${variants.length > 1 ? ` (wariant ${target.label})` : ''}`
+
+  if (target.chosen) {
+    const saved = planProjectSave({ project, snapshot, now }).project
+    return {
+      change: { op: 'update', file: 'projects.json', id: project.id, set: { quote: saved.quote, financials: saved.financials }, label },
+      projectId: project.id,
+      variant: target.label,
+      before,
+      after: docFigures(doc),
+      notes,
+    }
+  }
+  const patch = variantSnapshotPatch(project, target.id, withMarginLine(snapshot), now)
+  if (!patch) throw new Error(`wariantu „${target.label}” nie ma już w projekcie`)
+  return {
+    change: { op: 'update', file: 'projects.json', id: project.id, set: patch as Record<string, unknown>, label },
+    projectId: project.id,
+    variant: target.label,
+    before,
+    after: docFigures(doc),
+    notes,
+  }
 }
