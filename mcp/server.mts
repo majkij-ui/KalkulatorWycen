@@ -25,19 +25,21 @@ import { CLIENT_SORTS } from '../lib/client-stats'
 import { PROJECT_STATUSES } from '../lib/project-types'
 import { HUB_DIR, loadHub, type HubData } from './hub-data'
 import { addProject, applyChanges, hasProject, readJournal, undoEntry, WRITABLE } from './hub-write'
-import { quoteBriefShape } from './quote-brief'
+import { quoteBriefSchema, quoteBriefShape, type QuoteBrief } from './quote-brief'
 import * as ksef from './ksef-tools'
 import * as money from './money-in-out-tools'
 import * as quotes from './quote-tools'
 import * as realization from './realization-tools'
 import * as tabs from './tab-tools'
 import * as views from './views'
+import { splitGuide } from './guide'
+import * as setup from './setup-tools'
 import * as writes from './write-tools'
 
 const dir = process.env.HUB_DIR || HUB_DIR
-const guide = readFileSync(new URL('./GUIDE.md', import.meta.url), 'utf8')
+const guide = splitGuide(readFileSync(new URL('./GUIDE.md', import.meta.url), 'utf8'))
 
-const server = new McpServer({ name: 'nonoise-hub', version: '0.6.0' }, { instructions: guide })
+const server = new McpServer({ name: 'nonoise-hub', version: '0.7.0' }, { instructions: guide.core })
 
 const periodShape = {
   kind: z.enum(['year', 'half', 'quarter', 'month']).optional().describe('Rodzaj okresu; domyślnie rok.'),
@@ -62,8 +64,18 @@ const readOnly = { readOnlyHint: true, openWorldHint: false }
 
 server.registerTool(
   'hub_guide',
-  { description: 'Przewodnik po hubie: jak korzystać z narzędzi, zasady i słownik pojęć (statusy, warstwy pieniędzy, marże). Przeczytaj raz na początku pracy.', annotations: readOnly },
-  async () => ({ content: [{ type: 'text', text: guide }] })
+  {
+    description: `Przewodnik po hubie. Bez topic: zasady, słownik i lista tematów. Z topic: procedura krok po kroku — przeczytaj ją PRZED pierwszym użyciem narzędzi z danego obszaru. Tematy: ${guide.topics.map((t) => `${t.key} (${t.title})`).join('; ')}.`,
+    inputSchema: { topic: z.string().optional().describe('Klucz tematu albo „all” = cały przewodnik.') },
+    annotations: readOnly,
+  },
+  async ({ topic }) => {
+    try {
+      return { content: [{ type: 'text', text: guide.read(topic) }] }
+    } catch (error) {
+      return { content: [{ type: 'text', text: `Błąd: ${error instanceof Error ? error.message : String(error)}` }], isError: true }
+    }
+  }
 )
 
 server.registerTool(
@@ -171,6 +183,18 @@ server.registerTool(
 // ── Wyceny (etap 2) ──────────────────────────────────────────────────────────
 
 const brief = z.object(quoteBriefShape).strict().describe('Brief wyceny: co jest w zleceniu. Stawki bierze serwer z bazy huba (role, ludzie, katalog sprzętu, cennik).')
+/**
+ * Zapis przyjmuje brief w tym samym formacie co podgląd, ale bez powtarzania jego
+ * schematu (≈6,5 kB na narzędzie): agent i tak najpierw woła `quote_preview`.
+ * Treść sprawdza ten sam `quoteBriefSchema`, błąd wraca z nazwą pola.
+ */
+const savedBrief = z.record(z.unknown()).describe('Brief w formacie pola brief z quote_preview — najlepiej ten sam, który dał zaakceptowany podgląd.')
+function parseBrief(raw: unknown, where: string): QuoteBrief {
+  const parsed = quoteBriefSchema.safeParse(raw)
+  if (parsed.success) return parsed.data
+  const issues = parsed.error.issues.slice(0, 6).map((issue) => `${issue.path.join('.') || '(brief)'}: ${issue.message}`)
+  throw new Error(`${where}: brief nie pasuje do formatu z quote_preview — ${issues.join('; ')}`)
+}
 const quoteHead = {
   client: z.string().min(1).describe('Klient — dla stałego klienta DOKŁADNIE ta pisownia, co w hubie (hub_clients).'),
   projectName: z.string().min(1).describe('Nazwa projektu, np. „Meshnex — targi (wywiady + shorty)”.'),
@@ -208,7 +232,7 @@ server.registerTool(
     description: 'ZAPISUJE nowy projekt w hubie ze statusem „Wycena”: jedna wycena albo 2–3 warianty (np. tańszy i droższy; pierwszy jest wybrany). Tylko dopisuje nowy rekord — niczego istniejącego nie zmienia; robi kopię zapasową i oznacza projekt jako dodany przez agenta. Wywołuj dopiero, gdy użytkownik zobaczył podgląd i chce zapisu.',
     inputSchema: {
       ...quoteHead,
-      quotes: z.array(z.object({ label: z.string().max(30).optional().describe('Nazwa wariantu, np. „A”, „2 dni”.'), brief }).strict()).min(1).max(3),
+      quotes: z.array(z.object({ label: z.string().max(30).optional().describe('Nazwa wariantu, np. „A”, „2 dni”.'), brief: savedBrief }).strict()).min(1).max(3),
       contact: z.object({ name: z.string().optional(), email: z.string().optional(), phone: z.string().optional() }).strict().optional(),
       leadSource: z.string().optional().describe('Pochodzenie: np. google_ads, powracajacy, polecenie, networking.'),
       notes: z.string().max(6000).optional().describe('Notatki projektu: streszczenie briefu i ustaleń.'),
@@ -220,7 +244,7 @@ server.registerTool(
   },
   async ({ allowSameName, ...input }) =>
     answer((hub) => {
-      const planned = quotes.planSave(hub, input)
+      const planned = quotes.planSave(hub, { ...input, quotes: input.quotes.map((q, i) => ({ label: q.label, brief: parseBrief(q.brief, `wariant ${i + 1}`) })) })
       const written = addProject(dir, planned.project, { allowSameName })
       return views.compact({
         saved: hasProject(dir, planned.project.id),
@@ -411,7 +435,7 @@ server.registerTool(
       project: z.string().describe('Projekt: id albo nazwa.'),
       variant: z.string().max(30).optional().describe('Wariant do zastąpienia (nazwa); domyślnie wybrany.'),
       addVariant: z.string().max(30).optional().describe('Zamiast zastępować: nazwa NOWEGO wariantu.'),
-      brief,
+      brief: savedBrief,
       pdf: z.enum(['keep', 'reset']).optional().describe('Tylko gdy PDF był edytowany: keep = PDF i cena dla klienta zostają, reset = PDF od nowa z kalkulatora.'),
       note: noteField,
     },
@@ -420,7 +444,7 @@ server.registerTool(
   async ({ note, ...input }) =>
     answer((hub) => {
       const now = new Date()
-      const planned = quotes.planQuoteUpdate(hub, writes.findProject(hub, input.project), input, now)
+      const planned = quotes.planQuoteUpdate(hub, writes.findProject(hub, input.project), { ...input, brief: parseBrief(input.brief, 'quote_update') }, now)
       const written = applyChanges(dir, [planned.change], { tool: 'quote_update', note, now })
       return views.compact({
         saved: true,
@@ -587,6 +611,72 @@ server.registerTool(
     annotations: writing,
   },
   async ({ note, ...input }) => commit('client_save', note, (hub, meta) => tabs.planClient(hub, input, meta))
+)
+
+server.registerTool(
+  'client_rename',
+  {
+    description: 'ZMIENIA nazwę klienta albo SCALA kilku klientów w jednego („Scal nazwy”): przepisuje pole klient w ich projektach; grupa klientów i dane z faktur idą za nową nazwą. Scalanie różnych nazw tylko po potwierdzeniu użytkownika, że to ta sama firma.',
+    inputSchema: {
+      clients: z.array(z.string()).min(1).max(10).describe('Nazwy z hub_clients: jedna = zmiana nazwy, kilka = scalenie.'),
+      newName: z.string().min(1).max(160),
+      note: noteField,
+    },
+    annotations: writing,
+  },
+  async ({ note, ...input }) => commit('client_rename', note, (hub, meta) => setup.planClientRename(hub, input, meta))
+)
+
+server.registerTool(
+  'crew_role_save',
+  {
+    description: 'ZAPISUJE rolę ekipy (Ekipa → Role): nową (name + clientRate) albo zmianę istniejącej (role). Stawki za dzień w zł netto; działają w nowych wycenach.',
+    inputSchema: {
+      role: z.string().optional().describe('Istniejąca rola: id albo nazwa z hub_price_list. Pominięte = nowa.'),
+      name: z.string().max(80).optional(),
+      clientRate: z.number().finite().nonnegative().optional().describe('Stawka dla klienta.'),
+      costRate: z.number().finite().nonnegative().nullable().optional().describe('Mój koszt, gdy nie wiadomo, kto pojedzie; null = jak stawka klienta.'),
+      group: z.string().max(40).optional().describe('ekipa, obsada albo post.'),
+      retired: z.boolean().optional().describe('true = wycofaj z list wyboru, false = przywróć.'),
+      note: noteField,
+    },
+    annotations: writing,
+  },
+  async ({ note, ...input }) => commit('crew_role_save', note, (hub, meta) => setup.planCrewRole(hub, input, meta))
+)
+
+server.registerTool(
+  'gear_kit_save',
+  {
+    description: 'ZAPISUJE zestaw sprzętu (skrót do wyceny: sprzęt + ekipa jednym wyborem): nowy (name), zmiana (kit) albo usunięcie (delete). items i crew podaj w całości — zastępują poprzednie listy.',
+    inputSchema: {
+      kit: z.string().optional().describe('Istniejący zestaw: id albo nazwa. Pominięte = nowy.'),
+      name: z.string().max(120).optional(),
+      items: z.array(z.object({ item: z.string(), qty: z.number().int().min(1).max(50).optional() }).strict()).max(60).optional().describe('Sprzęt z katalogu (id albo nazwa).'),
+      crew: z.array(z.object({ role: z.string(), person: z.string().optional(), qty: z.number().int().min(1).max(20).optional() }).strict()).max(20).optional(),
+      delete: z.boolean().optional(),
+      note: noteField,
+    },
+    annotations: writing,
+  },
+  async ({ note, ...input }) => commit('gear_kit_save', note, (hub, meta) => setup.planGearKit(hub, input, meta))
+)
+
+server.registerTool(
+  'company_save',
+  {
+    description: 'ZAPISUJE ustawienia firmy: ceny domyślnego cennika (prices), próg i okres rozkładania zakupów sprzętu w Finansach, nazwę i dane kontaktowe. Zmiana rozkładania sprzętu przelicza Finanse wszystkich lat — tylko na wyraźną prośbę.',
+    inputSchema: {
+      prices: z.array(z.object({ key: z.string().describe('Klucz z hub_price_list → pricing; nowy format: „Format: nazwa”.'), value: z.number().finite().nonnegative() }).strict()).max(40).optional(),
+      gearSpreadThresholdPln: z.number().finite().nonnegative().optional().describe('Zakup od tej kwoty (zł netto) jest rozkładany.'),
+      gearSpreadMonths: z.number().int().min(1).max(120).optional(),
+      name: z.string().max(160).optional(),
+      contact: z.object({ person: z.string().optional(), email: z.string().optional(), phone: z.string().optional(), website: z.string().optional(), address: z.string().optional(), taxId: z.string().optional() }).strict().optional(),
+      note: noteField,
+    },
+    annotations: writing,
+  },
+  async ({ note, ...input }) => commit('company_save', note, (hub, meta) => setup.planCompany(hub, input, meta))
 )
 
 const invoiceLine = z.object({ invoice: z.string().describe('Numer KSeF albo numer faktury zakupu.'), line: z.number().int().min(0) }).strict()

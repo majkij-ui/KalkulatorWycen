@@ -63,6 +63,8 @@ export interface HubData {
   crew: CrewMember[]
   /** Role z bazy razem z wbudowanymi (`resolveCrewRoles`), także wycofane. */
   crewRoles: CrewRole[]
+  /** Id ról zapisanych w pliku (wbudowana rola trafia tam dopiero przy pierwszej edycji). */
+  storedRoleIds: Set<string>
   groups: ClientGroup[]
   /** Nazwa z faktury i NIP klientów. */
   clientDetails: ClientDetails[]
@@ -120,6 +122,7 @@ export function loadHub(dir: string = HUB_DIR, now: Date = new Date()): HubData 
   const company = pickCompany(readCollection(dir, 'company.json', companySchema))
   const taxRatePercent = companyTaxRate(company)
   const pricing = companyPricing(company)
+  const storedRoles = readCollection(dir, 'crew-roles.json', crewRoleSchema)
   return {
     dir,
     today,
@@ -133,7 +136,8 @@ export function loadHub(dir: string = HUB_DIR, now: Date = new Date()): HubData 
     campaigns: alive(readCollection(dir, 'campaigns.json', campaignSchema)),
     crew: alive(readCollection(dir, 'crew.json', crewMemberSchema)),
     // Jak w aplikacji: role z pliku + wbudowane (ReżOp, Gafer…) ze stawkami z cennika.
-    crewRoles: resolveCrewRoles(readCollection(dir, 'crew-roles.json', crewRoleSchema), pricing),
+    crewRoles: resolveCrewRoles(storedRoles, pricing),
+    storedRoleIds: new Set(storedRoles.map((role) => role.id)),
     groups: readCollection(dir, 'client-groups.json', clientGroupSchema),
     clientDetails: readCollection(dir, 'client-details.json', clientDetailsSchema),
     rentalItems: readCollection(dir, 'rental-items.json', rentalItemSchema),

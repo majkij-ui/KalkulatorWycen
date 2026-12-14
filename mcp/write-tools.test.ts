@@ -198,7 +198,7 @@ test('zapis: błąd w jednej zmianie nie zapisuje żadnej; zepsuty plik zatrzymu
   const good = writes.planProjectUpdate(loadHub(dir, NOW), 'p-1', { notes: 'x' }, meta('project_update')).changes
   assert.throws(() => applyChanges(dir, [...good, { op: 'update', file: 'events.json', id: 'nie-ma', set: { title: 'y' }, label: 'brak' }], { tool: 't', now: NOW }), /nie ma rekordu/)
   assert.throws(() => applyChanges(dir, [{ op: 'update', file: 'projects.json', id: 'p-1', set: { status: 'wymyślony' }, label: 'zły status' }], { tool: 't', now: NOW }), /schemat/)
-  assert.throws(() => applyChanges(dir, [{ op: 'add', file: 'gear-kits.json', item: { id: 'x' }, label: 'obcy plik' }], { tool: 't', now: NOW }), /nie zapisuje/)
+  assert.throws(() => applyChanges(dir, [{ op: 'add', file: 'call-sheets.json', item: { id: 'x' }, label: 'obcy plik' }], { tool: 't', now: NOW }), /nie zapisuje/)
   assert.deepEqual([readFileSync(join(dir, 'projects.json'), 'utf8'), readFileSync(join(dir, 'events.json'), 'utf8')], before)
   assert.deepEqual(readJournal(dir), [])
   writeFileSync(join(dir, 'events.json'), '{"version":1,"items":[')

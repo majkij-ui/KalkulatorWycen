@@ -25,11 +25,12 @@ import type { z } from 'zod'
 import { clientDetailsSchema } from '../lib/client-details'
 import { clientGroupSchema } from '../lib/client-groups'
 import { clientKey } from '../lib/clients'
-import { crewMemberSchema } from '../lib/crew-types'
+import { companySchema } from '../lib/company-settings-core'
+import { crewMemberSchema, crewRoleSchema } from '../lib/crew-types'
 import { eventSchema } from '../lib/event-types'
 import { ksefDecisionSchema } from '../lib/ksef-reconcile'
 import { campaignSchema } from '../lib/marketing-types'
-import { equipmentItemSchema, fixedCostSchema, projectSchema, type Project } from '../lib/project-types'
+import { equipmentItemSchema, fixedCostSchema, gearKitSchema, projectSchema, type Project } from '../lib/project-types'
 import { rentalItemSchema } from '../lib/rental-types'
 import { subscriptionSchema } from '../lib/subscription-types'
 
@@ -51,6 +52,10 @@ export const WRITABLE: Record<string, AnySchema> = {
   'client-groups.json': clientGroupSchema,
   'equipment.json': equipmentItemSchema,
   'rental-items.json': rentalItemSchema,
+  // Ustawienia i słowniki (`setup-tools.ts`): role ekipy, zestawy sprzętu, ustawienia firmy.
+  'crew-roles.json': crewRoleSchema,
+  'gear-kits.json': gearKitSchema,
+  'company.json': companySchema,
 }
 
 /**
@@ -58,7 +63,7 @@ export const WRITABLE: Record<string, AnySchema> = {
  * `deletedAt` dalej by obowiązywała. Tu cofnięcie dodania = usunięcie rekordu, a
  * usunięty rekord zostaje w całości w dzienniku i cofnięcie go przywraca.
  */
-export const HARD_DELETE = new Set(['client-details.json', 'ksef-decisions.json', 'campaigns.json', 'equipment.json'])
+export const HARD_DELETE = new Set(['client-details.json', 'ksef-decisions.json', 'campaigns.json', 'equipment.json', 'gear-kits.json', 'crew-roles.json'])
 
 export const JOURNAL_FILE = 'agent-journal.json'
 const BACKUP_PREFIX = 'mcp-'
