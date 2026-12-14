@@ -208,7 +208,8 @@ Writes through MCP go through one function, `applyChanges` in `mcp/hub-write.ts`
 fields of one record (strict schema, backup, temp file + rename), with a line in `agent-journal.json`
 that `agent_undo` can revert. It writes `projects.json`, `events.json`, `crew.json`, and for KSeF sales
 (`mcp/ksef-tools.ts`, the same `reconcileKsef` as the Finanse screen) `client-details.json` and
-`ksef-decisions.json`; records it adds
+`ksef-decisions.json` (purchases and bank payments in `mcp/money-in-out-tools.ts`; records in those two
+files are removed for real, as the hub does, and kept whole in the journal); records it adds
 are marked (`source.type: 'mcp'` / `agentSource`) and every record it changes gets `agentRev`. The hub
 adopts new and agent-changed projects on window focus (`lib/project-adopt.ts`); events and crew reload
 on focus anyway. Other collections are still written only through the lanes above.

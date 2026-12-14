@@ -37,8 +37,8 @@ import { findProject, type Planned, type PlanMeta } from './write-tools'
 const DETAILS_FILE = 'client-details.json'
 const round = (n: number | null | undefined): number | null => (typeof n === 'number' && Number.isFinite(n) ? Math.round(n * 100) / 100 : null)
 
-export function readSalesCache(dir: string): KsefCache | null {
-  const path = join(dir, KSEF_DIR, KSEF_SALES_FILE)
+export function readSalesCache(dir: string, file: string = KSEF_SALES_FILE): KsefCache | null {
+  const path = join(dir, KSEF_DIR, file)
   if (!existsSync(path)) return null
   try {
     return parseKsefCache(JSON.parse(readFileSync(path, 'utf8')))
@@ -47,10 +47,24 @@ export function readSalesCache(dir: string): KsefCache | null {
   }
 }
 
+/** Zapisane decyzje z nałożonymi nowymi (to samo `id` = nowa wygrywa). */
+export function decisionsWith(dir: string, extra: KsefDecision[] = []): KsefDecision[] {
+  const overridden = new Set(extra.map((d) => d.id))
+  return [...readCollection(dir, KSEF_DECISIONS_FILE, ksefDecisionSchema).filter((d) => !overridden.has(d.id)), ...extra]
+}
+
+/** Zapis decyzji: zmiana istniejącej albo nowy rekord (jak `upsertKsefDecision` w hubie). */
+export function decisionChange(dir: string, decision: KsefDecision, label: string): Change {
+  const exists = readCollection(dir, KSEF_DECISIONS_FILE, ksefDecisionSchema).some((d) => d.id === decision.id)
+  if (!exists) return { op: 'add', file: KSEF_DECISIONS_FILE, item: decision as unknown as Item, label }
+  const { id, ...fields } = decision
+  // Pola, których nowa decyzja nie ma, znikają — inaczej stary numer faktury albo kwota zostałyby w rekordzie.
+  const unset = ['ksefNumber', 'eventId', 'amount', 'category'].filter((key) => !(key in fields))
+  return { op: 'update', file: KSEF_DECISIONS_FILE, id, set: fields, unset, label }
+}
+
 /** Zestawienie jak na ekranie; `extraDecisions` = przypisania, które użytkownik właśnie zatwierdził. */
-function reconcile(hub: HubData, cache: KsefCache, from: string, to: string, extraDecisions: KsefDecision[] = []): ReconcileResult {
-  const saved = readCollection(hub.dir, KSEF_DECISIONS_FILE, ksefDecisionSchema)
-  const overridden = new Set(extraDecisions.map((d) => d.id))
+export function reconcile(hub: HubData, cache: KsefCache, from: string, to: string, extraDecisions: KsefDecision[] = []): ReconcileResult {
   return reconcileKsef({
     projects: hub.projects.map((p) => ({ id: p.id, name: p.name, client: p.client ?? '', status: p.status, date: p.date ?? '' })),
     expected: new Map([...hub.money].map(([id, m]) => [id, m.expected])),
@@ -58,7 +72,7 @@ function reconcile(hub: HubData, cache: KsefCache, from: string, to: string, ext
     events: hub.allEvents,
     invoices: cache.invoices,
     details: readCollection(hub.dir, DETAILS_FILE, clientDetailsSchema),
-    decisions: [...saved.filter((d) => !overridden.has(d.id)), ...extraDecisions],
+    decisions: decisionsWith(hub.dir, extraDecisions),
     inPeriod: (day) => !!day && day >= from && day <= to,
     now: new Date().toISOString(),
   })
@@ -177,13 +191,7 @@ export function planKsefApply(hub: HubData, arg: ApplyArg, meta: PlanMeta): Plan
   const summary: Record<string, unknown>[] = []
   const hints: string[] = []
 
-  // Decyzje przypisania: nowy rekord albo zmiana istniejącego (ta sama faktura przypisana wcześniej inaczej).
-  const savedDecisions = new Map(readCollection(hub.dir, KSEF_DECISIONS_FILE, ksefDecisionSchema).map((d) => [d.id, d]))
-  decisions.forEach((decision) => {
-    const label = `przypisanie faktury ${decision.ksefNumber} do projektu`
-    if (savedDecisions.has(decision.id)) changes.push({ op: 'update', file: KSEF_DECISIONS_FILE, id: decision.id, set: { kind: 'assign', projectId: decision.projectId, ksefNumber: decision.ksefNumber, at: nowIso }, label })
-    else changes.push({ op: 'add', file: KSEF_DECISIONS_FILE, item: decision as unknown as Item, label })
-  })
+  decisions.forEach((decision) => changes.push(decisionChange(hub.dir, decision, `przypisanie faktury ${decision.ksefNumber} do projektu`)))
 
   const savedDetails = new Set(readCollection(hub.dir, DETAILS_FILE, clientDetailsSchema).map((d) => d.id))
   for (const projectId of wanted) {
