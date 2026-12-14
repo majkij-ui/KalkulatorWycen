@@ -9,6 +9,7 @@
  */
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import { useReloadOnReturn } from './use-reload-on-return'
 import {
   createEquipmentItem,
   deleteEquipment,
@@ -98,18 +99,11 @@ export function EquipmentProvider({ children }: { children: React.ReactNode }) {
   }, [])
   const [isLoading, setIsLoading] = useState(true)
 
-  useEffect(() => {
-    let cancelled = false
-    ;(async () => {
-      const loaded = await listEquipment()
-      if (cancelled) return
-      setItems(loaded)
-      setIsLoading(false)
-    })()
-    return () => {
-      cancelled = true
-    }
+  const reloadItems = useCallback(async () => {
+    setItems(await listEquipment())
+    setIsLoading(false)
   }, [])
+  useReloadOnReturn(reloadItems)
 
   const addItem = useCallback<EquipmentContextValue['addItem']>(async (params) => {
     const name = params.name.trim()

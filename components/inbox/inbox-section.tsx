@@ -15,6 +15,7 @@ import { useInbox, type AcceptResult } from '@/lib/inbox-context'
 import { plural } from '@/lib/pl-plural'
 import { EventNotice, type EventNoticeState } from '@/components/calendar/event-notice'
 import { mono } from '@/components/calendar/calendar-bits'
+import { AgentJournalPanel } from './agent-journal-panel'
 import { InboxGroup } from './inbox-group'
 
 interface Notice {
@@ -209,6 +210,8 @@ export function InboxSection({ onOpenProject }: { onOpenProject: (id: string) =>
           )}
         </section>
       )}
+
+      <AgentJournalPanel />
     </div>
   )
 }

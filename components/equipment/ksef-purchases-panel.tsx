@@ -10,12 +10,13 @@
  * zakup (`gear-costs.ts`); kategorie wydatków są na razie tylko spisem.
  */
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { Download, FileText, Loader2, Search, Undo2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { InvoiceDialog, day, money } from '@/components/finance/ksef-invoice-list'
 import { useEquipment } from '@/lib/equipment-context'
+import { useReloadOnReturn } from '@/lib/use-reload-on-return'
 import { isInPeriod, periodLabel, type Period } from '@/lib/finance-calc'
 import { syncProgressText, syncSummary } from '@/lib/ksef-app-bridge'
 import { canSyncKsefHere, syncKsefFromApp } from '@/lib/ksef-app-sync'
@@ -93,9 +94,8 @@ export function KsefPurchasesPanel({ period, onOpenItem }: { period: Period | nu
     setDecisions(savedDecisions)
     setLoading(false)
   }, [])
-  useEffect(() => {
-    void load()
-  }, [load])
+  // Decyzje może zapisać agent (serwer MCP) — po powrocie do okna czytamy je od nowa.
+  useReloadOnReturn(load)
 
   const entries = useMemo(() => purchaseBook({ invoices: cache?.invoices ?? [], decisions, items: allItems }), [cache, decisions, allItems])
   const inRange = useMemo(() => entries.filter((entry) => !period || isInPeriod(entry.invoice.issueDate, period)), [entries, period])

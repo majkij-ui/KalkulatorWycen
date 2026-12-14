@@ -13,7 +13,7 @@ import { eventKind } from '@/lib/event-kinds'
 import type { Project } from '@/lib/project-types'
 import { describeThreadStats, threadStats } from '@/lib/thread-stats'
 import { ProjectBadge } from '@/components/projects/project-status-badge'
-import { KindChip, ProjectSwatch, archivo, formatDay, mono, tileFor, timeOf } from './calendar-bits'
+import { AgentMark, KindChip, ProjectSwatch, archivo, formatDay, mono, tileFor, timeOf } from './calendar-bits'
 
 /** Liczby wątku („Odpowiedź po 4 h", „Zapłacono po 23 dniach") na kaflu w kolorze projektu. */
 export function ThreadStatsList({
@@ -89,6 +89,7 @@ export function ThreadTimeline({
               <span className="mt-0.5 flex items-center gap-2 text-sm text-zinc-100">
                 <KindChip kind={entry.kind} />
                 <span className="min-w-0 truncate">{entry.title || eventKind(entry.kind).label}</span>
+                <AgentMark record={entry} />
               </span>
             </button>
           </li>

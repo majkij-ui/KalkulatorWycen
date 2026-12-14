@@ -5,7 +5,8 @@
  * jest miękkie, „Cofnij" zdejmuje znacznik. Raty liczy `lib/subscriptions.ts`.
  */
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
+import { useReloadOnReturn } from '@/lib/use-reload-on-return'
 import {
   listAllSubscriptions,
   restoreSubscription,
@@ -18,18 +19,11 @@ export function useSubscriptions() {
   const [all, setAll] = useState<Subscription[]>([])
   const [isLoading, setIsLoading] = useState(true)
 
-  useEffect(() => {
-    let cancelled = false
-    ;(async () => {
-      const loaded = await listAllSubscriptions()
-      if (cancelled) return
-      setAll(loaded)
-      setIsLoading(false)
-    })()
-    return () => {
-      cancelled = true
-    }
+  const reload = useCallback(async () => {
+    setAll(await listAllSubscriptions())
+    setIsLoading(false)
   }, [])
+  useReloadOnReturn(reload)
 
   const subscriptions = useMemo(() => all.filter((s) => !s.deletedAt), [all])
 

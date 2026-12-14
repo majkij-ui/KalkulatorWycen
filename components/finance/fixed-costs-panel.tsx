@@ -33,6 +33,7 @@ import type { FixedCost } from '@/lib/project-types'
 import type { Subscription } from '@/lib/subscription-types'
 import { chargeInMonth, subscriptionCorrection, type EffectiveFixedCost } from '@/lib/subscriptions'
 import { zusCheck, zusOnlyInBank } from '@/lib/taxes'
+import { AgentMark } from '@/components/calendar/calendar-bits'
 import { amountDraft, money, monthName, rateText } from './finance-format'
 import type { FinanceNotice } from './subscriptions-panel'
 import { ZusMark } from './taxes-panel'
@@ -295,6 +296,7 @@ function CostRow({
       />
       <span className="flex min-w-0 flex-1 items-center gap-1.5">
         <InlineText value={cost.label} onCommit={(label) => fixed.updateCost({ ...stripDerived(cost), label })} />
+        <AgentMark record={cost} />
         {cost.campaignId && <Tag>kampania</Tag>}
         {cost.subscriptionId && !sub && <Tag>usunięta subskrypcja</Tag>}
         {zus && <ZusMark check={zus} />}
