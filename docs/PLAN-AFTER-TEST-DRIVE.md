@@ -284,6 +284,15 @@ invoices, 77 lines to decide (24 349 zł „Do decyzji"), statement covered to 2
 nothing to save; checksums of all 22 data files unchanged. Waiting for M.J.: restart Claude; a real mBank
 CSV through `bank_import` (only a synthetic file was tested); first purchase decisions from a conversation.
 
+**Merged and installed 2026-12-14, MCP stage 3b:** `claude/mcp-ai-agents-integration-4c18d2` (writes for fixed
+costs, subscriptions, campaigns, client details and groups, gear, Realizacja rows, `quote_update`; server 0.6.0,
+39 tools; hub: Skrzynka → „Zapisy agenta", agent mark on events and fixed costs, reload on window focus for
+fixed costs, subscriptions, gear and both KSeF screens). No conflicts. 1246 tests, `tsc` clean. Real data
+(read-only): 38 quotes and Finance year totals 2021–2026 identical on old and new code; checksums of the data
+files unchanged. App built and swapped with the hub closed. Waiting for M.J.: restart Claude; in the hub —
+„Zapisy agenta" appears after the first agent write, the mark shows on agent-added events and fixed costs,
+a cost saved from a conversation appears in Finanse after clicking back into the window.
+
 ## 4a. Quote as a project document (Q1) and quote variants (Q2) *(decided with M.J. 2026-10-16)*
 
 **Why:** the hub still carries the original QuoteGen design: ONE global calculator that a project is
