@@ -322,3 +322,46 @@ Deviation from the plan: undo stays with the agent (`agent_undo`); the hub shows
 not undo, because the conflict checks live in the server. Not covered by any tool: crew roles, gear
 kits, call sheets, company settings, client rename / merge, PDF texts (stage 4).
 
+
+### Stage 3c (2026-12-14) — slimmer tool list, guide on demand, the last settings writes
+
+**Context cost.** Before: 39 tools, 60 867 bytes of schemas plus 11 860 bytes of instructions (the whole
+`GUIDE.md`) in every conversation. After: 43 tools, 54 551 bytes plus 3 422 bytes.
+- The quote brief schema (≈6,5 kB) is now carried once, by `quote_preview`. `quote_save` and
+  `quote_update` take `brief` as an open object and validate it in the handler with the same
+  `quoteBriefSchema` (`parseBrief` in `server.mts`; the error names the field).
+- `mcp/guide.ts` splits `GUIDE.md` at `## ` headings: a section preceded by `<!-- topic: key -->` is a
+  topic, the rest is the core. The core plus a topic index is the server's `instructions`;
+  `hub_guide({topic})` returns one procedure (`all` = everything). Ten topics: wycena, fakty, realizacja,
+  koszty, marketing, klienci, sprzet, ustawienia, ksef, bank. A test checks that every registered tool
+  is named somewhere in the guide and that the core stays under 4,5 kB.
+- What is left is mostly field schemas of the write tools; cutting further means dropping field
+  descriptions the agent needs to fill them correctly.
+
+**New writes** (`mcp/setup-tools.ts`):
+- `crew_role_save` — `crew-roles.json`. A built-in role that was never edited has no record; the first
+  change adds one under the built-in id (as the hub does), later changes update it. Roles are retired,
+  not deleted; the file is in `HARD_DELETE` only so that undoing an added role removes it.
+- `gear_kit_save` — `gear-kits.json` (hard delete, as in the hub). `items` and `crew` replace the lists.
+- `client_rename` — one name = rename, several = merge: `planClientMerge` for the projects,
+  `groupsAfterClientMerge` for groups, `renameDetails` for invoice data — one journal entry, so undo
+  restores all three. Refuses when the new name is another existing client that was not listed.
+- `company_save` — `company.json`: prices of the default price list by key (a new `Format: …` key adds a
+  deliverable format), gear spread threshold and months, name and contact. A price of a built-in role
+  that has a stored record is refused (the record wins; `crew_role_save` is the right tool).
+- `HubData.storedRoleIds` tells built-in roles with and without a record apart.
+
+**Hub**: `reloadCompanySettings` (`lib/company-settings.ts`) re-reads `company.json` on window focus
+unless one of the hub's own writes is in flight, and fires `USER_DEFAULT_PRICING_EVENT` when it changed
+(`components/app-root.tsx`); gear kits reload on focus (`lib/equipment-context.tsx`); journal labels and
+areas for the new tools and files.
+
+Verified: 1251 tests. On a copy of the real data through the server: new role, built-in role rate,
+kit add / delete, price change plus a new format (visible in the next `quote_preview`), client rename,
+`quote_save` and `quote_update` with the open brief, gear spread 36 → 24 months (2026 gear cost
+43 130 → 30 024 zł, as intended); refusals for a duplicate role, unknown gear, a role price through
+the price list, a rename onto an existing client, a malformed brief. Undoing all nine entries returned
+the 2026 report, the price list and the four files to the starting state.
+Not verified: the hub picking up `company.json` and kits on focus in the running app.
+Still not covered by any tool: call sheets, PDF texts and export (stage 4), PDF text templates and the
+portfolio list in company settings.

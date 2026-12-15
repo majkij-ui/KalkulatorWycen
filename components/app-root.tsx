@@ -10,7 +10,8 @@ import { AppShell } from '@/components/app-shell'
 import { AppNotices } from '@/components/app-notices'
 import { applyCarryOver } from '@/lib/legacy-app'
 import { startupBackup } from '@/lib/auto-backup-tauri'
-import { loadCompanySettings } from '@/lib/company-settings'
+import { loadCompanySettings, reloadCompanySettings } from '@/lib/company-settings'
+import { USER_DEFAULT_PRICING_EVENT } from '@/lib/pricing-config'
 
 /** Kopia przy starcie czeka najwyżej tyle; potem okno startuje, a kopia kończy się w tle. */
 const BACKUP_WAIT_MS = 3000
@@ -43,6 +44,23 @@ export function AppRoot() {
   // między serwerem a klientem (zachowanie przeniesione z QuoteCalculator).
   useEffect(() => {
     void beforeProviders().finally(() => setMounted(true))
+  }, [])
+
+  // Ustawienia firmy (cennik domyślny, rozkładanie sprzętu) może zmienić agent przez
+  // serwer MCP — po powrocie do okna czytamy plik od nowa i dajemy znać cennikowi.
+  useEffect(() => {
+    const onReturn = () => {
+      if (document.visibilityState !== 'visible') return
+      void reloadCompanySettings().then((changed) => {
+        if (changed) window.dispatchEvent(new Event(USER_DEFAULT_PRICING_EVENT))
+      })
+    }
+    window.addEventListener('focus', onReturn)
+    document.addEventListener('visibilitychange', onReturn)
+    return () => {
+      window.removeEventListener('focus', onReturn)
+      document.removeEventListener('visibilitychange', onReturn)
+    }
   }, [])
 
   if (!mounted) {

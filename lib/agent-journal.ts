@@ -76,6 +76,8 @@ const FILE_AREA: Record<string, JournalArea> = {
   'client-details.json': 'klienci',
   'client-groups.json': 'klienci',
   'crew.json': 'ekipa',
+  'crew-roles.json': 'ekipa',
+  'gear-kits.json': 'sprzet',
   'ksef-decisions.json': 'pieniadze',
 }
 
@@ -109,6 +111,10 @@ const TOOL_LABELS: Record<string, string> = {
   subscription_save: 'Subskrypcja',
   campaign_save: 'Kampania',
   client_save: 'Dane klienta',
+  client_rename: 'Nazwa klienta / scalenie',
+  crew_role_save: 'Rola ekipy',
+  gear_kit_save: 'Zestaw sprzętu',
+  company_save: 'Ustawienia firmy',
   gear_save: 'Sprzęt',
   realization_save: 'Realizacja (koszty projektu)',
   agent_undo: 'Cofnięcie',

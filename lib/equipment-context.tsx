@@ -69,15 +69,11 @@ export function EquipmentProvider({ children }: { children: React.ReactNode }) {
   const items = useMemo(() => allItems.filter(isOnSet), [allItems])
   const [kits, setKits] = useState<GearKit[]>([])
 
-  useEffect(() => {
-    let cancelled = false
-    void listGearKits().then((loaded) => {
-      if (!cancelled) setKits(loaded)
-    })
-    return () => {
-      cancelled = true
-    }
+  // Zestawy może zmienić agent (serwer MCP) — po powrocie do okna czytamy plik od nowa.
+  const reloadKits = useCallback(async () => {
+    setKits(await listGearKits())
   }, [])
+  useReloadOnReturn(reloadKits)
 
   const addKit = useCallback<EquipmentContextValue['addKit']>(async (name, lines, crew) => {
     const kit = createGearKit(name, lines, crew)

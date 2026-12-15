@@ -23,6 +23,7 @@ import {
   COMPANY_ID,
   companyFromLegacy,
   companySchema,
+  getLoadedCompany,
   pickCompany,
   setLoadedCompany,
   WEB_COMPANY_KEY,
@@ -51,7 +52,11 @@ async function fileExists(): Promise<boolean> {
   return localStorage.getItem(WEB_COMPANY_KEY) !== null
 }
 
+/** Zapisy w toku — w ich trakcie plik bywa starszy niż pamięć, więc nie czytamy go od nowa. */
+let pendingWrites = 0
+
 function persist(patch: CompanyPatch): void {
+  pendingWrites += 1
   void store
     .mutate((items) => {
       const fresh = items.find((c) => c.id === COMPANY_ID)
@@ -68,6 +73,31 @@ function persist(patch: CompanyPatch): void {
         'Nie udało się zapisać ustawień firmy do pliku company.json. Zmiana działa do zamknięcia aplikacji; spróbuj zapisać ponownie.'
       )
     })
+    .finally(() => {
+      pendingWrites -= 1
+    })
+}
+
+/**
+ * Po powrocie do okna: plik mógł zmienić ktoś spoza aplikacji (agent przez serwer
+ * MCP, `npm run data`). Czyta go od nowa do pamięci i zwraca `true`, gdy treść się
+ * zmieniła. Nic nie robi w trybie bez pliku, w trakcie własnego zapisu i przy
+ * nieczytelnym pliku (pamięć zostaje, plik nietknięty). Nigdy nie rzuca.
+ */
+export async function reloadCompanySettings(): Promise<boolean> {
+  if (typeof window === 'undefined' || pendingWrites > 0) return false
+  const current = getLoadedCompany()
+  if (!current) return false
+  try {
+    const fresh = pickCompany(await store.list())
+    if (!fresh || pendingWrites > 0) return false
+    if (JSON.stringify(fresh) === JSON.stringify(current)) return false
+    setLoadedCompany(fresh, persist)
+    return true
+  } catch (error) {
+    console.error('[ustawienia firmy] ponowny odczyt company.json nie powiódł się', error)
+    return false
+  }
 }
 
 /**

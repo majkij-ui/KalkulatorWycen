@@ -217,6 +217,10 @@ written by `mcp/tab-tools.ts` and `mcp/realization-tools.ts` with the same `lib/
 `campaigns.json` and `equipment.json` are hard-delete files too. The hub shows the journal read-only
 (`lib/agent-journal.ts`, Skrzynka → „Zapisy agenta”), marks agent-added records (`AgentMark`) and
 re-reads those collections on window focus (`lib/use-reload-on-return.ts`).
+Crew roles, gear kits, client rename / merge and company settings (default price list, gear spread) are
+written by `mcp/setup-tools.ts`; the hub re-reads `company.json` on focus (`reloadCompanySettings`).
+The agent guide is `mcp/GUIDE.md`: sections marked `<!-- topic: … -->` are served on demand by
+`hub_guide`, the rest is the server's instructions (`mcp/guide.ts`) — a new tool must be named there.
 
 ## What only the desktop app can prove
 
