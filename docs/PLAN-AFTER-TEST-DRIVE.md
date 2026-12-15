@@ -293,6 +293,15 @@ files unchanged. App built and swapped with the hub closed. Waiting for M.J.: re
 „Zapisy agenta" appears after the first agent write, the mark shows on agent-added events and fixed costs,
 a cost saved from a conversation appears in Finanse after clicking back into the window.
 
+**Merged and installed 2026-12-15, MCP stage 3c:** `claude/mcp-ai-agents-integration-4c18d2` (slimmer tool
+list: brief schema only in `quote_preview`, guide split into a core plus ten topics read through `hub_guide`;
+new writes `crew_role_save`, `gear_kit_save`, `client_rename`, `company_save`; server 0.7.0, 43 tools, start
+context 72.7 → 58.0 kB; hub: company settings and gear kits reload on window focus). No conflicts. 1251 tests,
+`tsc` clean. Real data (read-only): 38 quotes and Finance year totals 2021–2026 identical on old and new code;
+checksums of the data files unchanged. App built and swapped with the hub closed. Waiting for M.J.: restart
+Claude; in the hub — a price-list or kit change saved from a conversation shows after clicking back into the
+window. Still not agent-writable: call sheets, PDF texts and export (stage 4), PDF text templates.
+
 ## 4a. Quote as a project document (Q1) and quote variants (Q2) *(decided with M.J. 2026-10-16)*
 
 **Why:** the hub still carries the original QuoteGen design: ONE global calculator that a project is
